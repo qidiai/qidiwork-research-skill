@@ -3,7 +3,8 @@
 The draft is deliberately conservative: it states what was computed, cites the
 evidence files, and distinguishes exploratory associations from causal claims.
 Task-specific findings (e.g. answering a particular research question) must be
-added by the Agent after reading ``task.md``.
+added by the Agent after reading ``task.md``.  Both Chinese (``zh``) and English
+(``en``) report bodies are generated.
 """
 
 from __future__ import annotations
@@ -63,6 +64,10 @@ EN_LABELS = {
 }
 
 
+def _t(is_zh: bool, zh: str, en: str) -> str:
+    return zh if is_zh else en
+
+
 def _fmt(value: Any, digits: int = 3) -> str:
     if value is None:
         return "—"
@@ -106,43 +111,96 @@ def _read_if_exists(path: Path) -> dict[str, Any] | None:
         return None
 
 
-def _summary_findings(profile: dict[str, Any] | None, stats: dict[str, Any] | None, cleaning: dict[str, Any] | None, labels: dict[str, str]) -> list[str]:
+def _summary_findings(
+    profile: dict[str, Any] | None,
+    stats: dict[str, Any] | None,
+    cleaning: dict[str, Any] | None,
+    *,
+    is_zh: bool,
+) -> list[str]:
     findings: list[str] = []
     if profile:
         ds = profile.get("dataset", {})
         n_rows, n_cols = ds.get("n_rows", 0), ds.get("n_columns", 0)
-        missing = sum(int(c.get("missing", 0)) for c in profile.get("columns", []))
-        missing_rate = missing / (n_rows * n_cols) if n_rows and n_cols else 0.0
+        missing_info = profile.get("missing") or {}
+        missing = int(missing_info.get("cells", sum(int(c.get("missing", 0)) for c in profile.get("columns", []))))
+        missing_rate = float(missing_info.get("rate", missing / (n_rows * n_cols) if n_rows and n_cols else 0.0))
         dup = profile.get("duplicates", {}).get("duplicate_rows", 0)
-        findings.append(f"数据包含 {n_rows} 行、{n_cols} 列；缺失单元格 {missing} 个（{missing_rate:.1%}），完全重复行 {dup} 行。")
+        findings.append(
+            _t(
+                is_zh,
+                f"数据包含 {n_rows} 行、{n_cols} 列；缺失单元格 {missing} 个（{missing_rate:.1%}），完全重复行 {dup} 行。",
+                f"The dataset has {n_rows} rows x {n_cols} columns; {missing} missing cells ({missing_rate:.1%}); {dup} exact duplicate rows.",
+            )
+        )
         if cleaning:
             summary = cleaning.get("summary", {})
             steps = summary.get("steps_executed", 0)
             if steps:
-                findings.append(f"执行了 {steps} 个显式清洗步骤；行数 {summary.get('original_rows')} → {summary.get('final_rows')}，删除 {summary.get('rows_removed', 0)} 行；规则与逐步变化见 cleaning_log.json。")
+                findings.append(
+                    _t(
+                        is_zh,
+                        f"执行了 {steps} 个显式清洗步骤；行数 {summary.get('original_rows')} → {summary.get('final_rows')}，删除 {summary.get('rows_removed', 0)} 行；规则与逐步变化见 cleaning_log.json。",
+                        f"{steps} explicit cleaning step(s) were applied; rows {summary.get('original_rows')} -> {summary.get('final_rows')}, {summary.get('rows_removed', 0)} removed; see cleaning_log.json for each rule.",
+                    )
+                )
             else:
-                findings.append("未执行额外清洗步骤；分析使用输入数据的直接副本。")
+                findings.append(
+                    _t(
+                        is_zh,
+                        "未执行额外清洗步骤；分析使用输入数据的直接副本。",
+                        "No additional cleaning steps were applied; the analysis uses a direct copy of the input.",
+                    )
+                )
     if stats:
         tests = [t for t in stats.get("group_tests", []) if t.get("significant_after_fdr")]
         if tests:
             t = sorted(tests, key=lambda item: (item.get("p_value_fdr") if item.get("p_value_fdr") is not None else 1.0))[0]
             effect = _fmt(t.get("effect_size"), 3)
             findings.append(
-                f"分组检验中，{t.get('column')} 在 {t.get('group_column')} 各组间的探索性差异经 BH-FDR 校正后显著"
-                f"（{t.get('test')}，p_fdr={_fmt_p(t.get('p_value_fdr'))}，效应量={effect}）。"
+                _t(
+                    is_zh,
+                    f"分组检验中，{t.get('column')} 在 {t.get('group_column')} 各组间的探索性差异经 BH-FDR 校正后显著（{t.get('test')}，p_fdr={_fmt_p(t.get('p_value_fdr'))}，效应量={effect}）。",
+                    f"Among group tests, {t.get('column')} differed across {t.get('group_column')} groups after BH-FDR (exploratory; {t.get('test')}, p_fdr={_fmt_p(t.get('p_value_fdr'))}, effect={effect}).",
+                )
             )
         elif stats.get("group_tests"):
-            findings.append("在 BH-FDR 0.05 阈值下未观察到显著的组间差异；不显著不等于没有差异，需结合样本量与效应量判断。")
+            findings.append(
+                _t(
+                    is_zh,
+                    "在 BH-FDR 0.05 阈值下未观察到显著的组间差异；不显著不等于没有差异，需结合样本量与效应量判断。",
+                    "No group difference was significant at the BH-FDR 0.05 threshold; non-significance is not evidence of no difference. Consider sample size and effect size.",
+                )
+            )
         tc = stats.get("correlations", {}).get("target_correlations")
         target = stats.get("parameters", {}).get("target")
         if tc:
             top = sorted(tc, key=lambda item: abs(item.get("pearson_r") or 0), reverse=True)[:3]
-            pieces = [f"{item['feature']}（r={_fmt(item.get('pearson_r'), 3)}，p_fdr={_fmt_p(item.get('pearson_p_fdr'))}，n={item.get('n')}）" for item in top]
-            findings.append("与目标变量 " + str(target) + " 的 Pearson 相关最强的是：" + "；".join(pieces) + "。")
+            pieces = [
+                _t(
+                    is_zh,
+                    f"{item['feature']}（r={_fmt(item.get('pearson_r'), 3)}，p_fdr={_fmt_p(item.get('pearson_p_fdr'))}，n={item.get('n')}）",
+                    f"{item['feature']} (r={_fmt(item.get('pearson_r'), 3)}, p_fdr={_fmt_p(item.get('pearson_p_fdr'))}, n={item.get('n')})",
+                )
+                for item in top
+            ]
+            findings.append(
+                _t(
+                    is_zh,
+                    "与目标变量 " + str(target) + " 的 Pearson 相关最强的是：" + "；".join(pieces) + "。",
+                    "Strongest Pearson correlations with target " + str(target) + ": " + "; ".join(pieces) + ".",
+                )
+            )
         elif stats.get("correlations", {}).get("top_pairs"):
             pairs = stats["correlations"]["top_pairs"][:3]
-            pieces = [f"{p['a']}–{p['b']}（r={_fmt(p['pearson_r'], 3)}）" for p in pairs]
-            findings.append("最强的数值变量相关为：" + "；".join(pieces) + "。相关不代表因果。")
+            pieces = [f"{p['a']}–{p['b']} (r={_fmt(p['pearson_r'], 3)})" for p in pairs]
+            findings.append(
+                _t(
+                    is_zh,
+                    "最强的数值变量相关为：" + "；".join(pieces) + "。相关不代表因果。",
+                    "Strongest numeric correlations: " + "; ".join(pieces) + ". Correlation does not imply causation.",
+                )
+            )
     return findings
 
 
@@ -159,7 +217,8 @@ def build_report(
     """Write ``report.md`` from artifacts in run_dir and return the Markdown text."""
 
     run = Path(run_dir)
-    labels = ZH_LABELS if language.lower().startswith("zh") else EN_LABELS
+    is_zh = language.lower().startswith("zh")
+    labels = ZH_LABELS if is_zh else EN_LABELS
     profile = _read_if_exists(run / "profile.json")
     cleaning = _read_if_exists(run / "cleaning_log.json")
     stats = _read_if_exists(run / "stats.json")
@@ -172,18 +231,24 @@ def build_report(
     lines: list[str] = []
     lines.append(f"# {heading}")
     lines.append("")
-    lines.append(f"> 状态：**{labels['draft']}**。本报告由 QidiWork Research Analysis Skill 根据证据文件自动生成；任务特定结论需结合 `task.md` 补充。")
+    lines.append(
+        _t(
+            is_zh,
+            f"> 状态：**{labels['draft']}**。本报告由 QidiWork Research Analysis Skill 根据证据文件自动生成；任务特定结论需结合 `task.md` 补充。",
+            f"> Status: **{labels['draft']}**. This report was generated from evidence artifacts by QidiWork Research Analysis Skill; task-specific conclusions must be added after reading `task.md`.",
+        )
+    )
     if task_goal:
-        lines.append(f"> 任务目标：{task_goal}")
+        lines.append(_t(is_zh, f"> 任务目标：{task_goal}", f"> Task goal: {task_goal}"))
     lines.append("")
     lines.append(f"## {labels['summary']}")
     lines.append("")
-    findings = _summary_findings(profile, stats, cleaning, labels)
+    findings = _summary_findings(profile, stats, cleaning, is_zh=is_zh)
     if findings:
         for finding in findings:
             lines.append(f"- {finding}")
     else:
-        lines.append("- 尚未生成剖析或统计结果；请先执行 profile / stats。")
+        lines.append(_t(is_zh, "- 尚未生成剖析或统计结果；请先执行 profile / stats。", "- No profile or statistics yet; run profile / stats first."))
     lines.append("")
 
     # Data and methods
@@ -192,22 +257,21 @@ def build_report(
     if profile:
         ds = profile.get("dataset", {})
         content = [
-            ("数据集 ID", str(dataset_id)),
-            ("文件", f"`{ds.get('path')}`"),
-            ("格式/表", f"{ds.get('format')} / {ds.get('table')}"),
+            (_t(is_zh, "数据集 ID", "Dataset ID"), str(dataset_id)),
+            (_t(is_zh, "文件", "File"), f"`{ds.get('path')}`"),
+            (_t(is_zh, "格式/表", "Format / table"), f"{ds.get('format')} / {ds.get('table')}"),
             ("SHA-256", f"`{ds.get('sha256')}`"),
-            ("规模", f"{ds.get('n_rows')} 行 × {ds.get('n_columns')} 列"),
-            ("生成时间", str(profile.get("generated_at"))),
+            (_t(is_zh, "规模", "Shape"), _t(is_zh, f"{ds.get('n_rows')} 行 × {ds.get('n_columns')} 列", f"{ds.get('n_rows')} rows x {ds.get('n_columns')} columns")),
+            (_t(is_zh, "生成时间", "Generated at"), str(profile.get("generated_at"))),
         ]
         for key, value in content:
-            lines.append(f"- {key}：{value}")
+            lines.append(f"- {key}: {value}")
         params = (stats or {}).get("parameters", {})
-        lines.append(f"- 分析参数：target={params.get('target')}；group={params.get('group')}；alpha={params.get('alpha')}。")
-        lines.append("- 方法：数值摘要、分组检验（两组 Welch t，三组及以上单因素 ANOVA；效应量 + Levene + Kruskal-Wallis 参考）与 Pearson/Spearman 相关；p 值做 BH-FDR 校正。")
-        lines.append("- 工具：`scripts/analyze.py`（pandas / scipy / matplotlib）；运行环境见 `provenance.json`。")
+        lines.append(_t(is_zh, f"- 分析参数：target={params.get('target')}；group={params.get('group')}；alpha={params.get('alpha')}。", f"- Analysis parameters: target={params.get('target')}; group={params.get('group')}; alpha={params.get('alpha')}."))
+        lines.append(_t(is_zh, "- 方法：数值摘要、分组检验（两组 Welch t，三组及以上单因素 ANOVA；效应量 + Levene + Kruskal-Wallis 参考）与 Pearson/Spearman 相关；p 值做 BH-FDR 校正。", "- Methods: numeric summaries; group tests (Welch t for two groups, one-way ANOVA for 3+ groups; effect sizes + Levene + Kruskal-Wallis reference); Pearson/Spearman correlations; BH-FDR adjusted p-values."))
+        lines.append(_t(is_zh, "- 工具：`scripts/analyze.py`（pandas / scipy / matplotlib）；运行环境见 `provenance.json`。", "- Tools: `scripts/analyze.py` (pandas / scipy / matplotlib); runtime versions are recorded in `provenance.json`."))
     else:
-        lines.append("- 未找到 profile.json，无法记录数据来源与方法。")
-        lines.append("")
+        lines.append(_t(is_zh, "- 未找到 profile.json，无法记录数据来源与方法。", "- profile.json was not found; data source and methods cannot be recorded."))
     lines.append("")
 
     # Data quality
@@ -217,21 +281,33 @@ def build_report(
         cols = profile.get("columns", [])
         missing_cols = [c for c in cols if c.get("missing")]
         if missing_cols:
-            lines.append("含有缺失值的列：" + "；".join(f"{c['name']}={c['missing']}（{c['missing_rate']:.1%}）" for c in missing_cols) + "。")
+            lines.append(
+                _t(
+                    is_zh,
+                    "含有缺失值的列：" + "；".join(f"{c['name']}={c['missing']}（{c['missing_rate']:.1%}）" for c in missing_cols) + "。",
+                    "Columns with missing values: " + "; ".join(f"{c['name']}={c['missing']} ({c['missing_rate']:.1%})" for c in missing_cols) + ".",
+                )
+            )
         else:
-            lines.append("未检测到缺失值。")
-        lines.append(f"完全重复行：{profile.get('duplicates', {}).get('duplicate_rows', 0)}。")
+            lines.append(_t(is_zh, "未检测到缺失值。", "No missing values were detected."))
+        lines.append(_t(is_zh, f"完全重复行：{profile.get('duplicates', {}).get('duplicate_rows', 0)}。", f"Exact duplicate rows: {profile.get('duplicates', {}).get('duplicate_rows', 0)}."))
         outliers = [c for c in cols if c.get("outlier_count_iqr") and c["outlier_count_iqr"] > 0]
         if outliers:
-            lines.append("IQR 异常值（1.5×IQR 规则，仅标记，未自动删除）：" + "；".join(f"{c['name']}={c['outlier_count_iqr']}（{c['outlier_rate_iqr']:.1%}）" for c in outliers) + "。")
+            lines.append(
+                _t(
+                    is_zh,
+                    "IQR 异常值（1.5×IQR 规则，仅标记，未自动删除）：" + "；".join(f"{c['name']}={c['outlier_count_iqr']}（{c['outlier_rate_iqr']:.1%}）" for c in outliers) + "。",
+                    "IQR outliers (1.5xIQR rule, flagged only, not automatically removed): " + "; ".join(f"{c['name']}={c['outlier_count_iqr']} ({c['outlier_rate_iqr']:.1%})" for c in outliers) + ".",
+                )
+            )
         else:
-            lines.append("按 1.5×IQR 规则未检测到异常值。")
+            lines.append(_t(is_zh, "按 1.5×IQR 规则未检测到异常值。", "No outliers were detected under the 1.5xIQR rule."))
     else:
-        lines.append("未找到数据质量剖析。")
+        lines.append(_t(is_zh, "未找到数据质量剖析。", "Data quality profile was not found."))
     lines.append("")
     if cleaning:
         summary = cleaning.get("summary", {})
-        lines.append(f"{labels['clean_table']}：" if language.lower().startswith("zh") else f"{labels['clean_table']}:")
+        lines.append(f"{labels['clean_table']}:")
         lines.append("")
         if cleaning.get("steps"):
             lines.append("| step | op | rows before | rows after | cells changed | main effect |")
@@ -242,10 +318,10 @@ def build_report(
                     f"{step.get('cells_changed')} | {_step_effect(step)} |"
                 )
         else:
-            lines.append("未配置清洗步骤；`cleaning_log.json` 记录了原始行数与列数，`cleaned.csv` 为输入的直接副本。")
+            lines.append(_t(is_zh, "未配置清洗步骤；`cleaning_log.json` 记录了原始行数与列数，`cleaned.csv` 为输入的直接副本。", "No cleaning steps were configured; `cleaning_log.json` records original row/column counts and `cleaned.csv` is a direct copy of the input."))
         lines.append("")
     if profile and profile.get("warnings"):
-        lines.append("数据剖析警告：" if language.lower().startswith("zh") else "Profiling warnings:")
+        lines.append(_t(is_zh, "数据剖析警告：", "Profiling warnings:"))
         lines.append("")
         for warning in profile["warnings"]:
             lines.append(f"- {warning}")
@@ -268,10 +344,10 @@ def build_report(
                     f"{_fmt(item.get('q1'))} | {_fmt(item.get('q3'))} | {_fmt(item.get('max'))} |"
                 )
         else:
-            lines.append("没有数值列。")
+            lines.append(_t(is_zh, "没有数值列。", "No numeric columns."))
         lines.append("")
         if stats.get("categorical_summary"):
-            lines.append("类别变量概览：" if language.lower().startswith("zh") else "Categorical overview:")
+            lines.append(_t(is_zh, "类别变量概览：", "Categorical overview:"))
             lines.append("")
             lines.append("| variable | n | unique | top values (count) |")
             lines.append("|---|---:|---:|---|")
@@ -285,7 +361,7 @@ def build_report(
             lines.append("")
             if stats.get("group_summary"):
                 sizes = ", ".join(f"{entry['group']}={entry['n']}" for entry in stats["group_summary"])
-                lines.append(f"分组样本量（{group}）：{sizes}。")
+                lines.append(_t(is_zh, f"分组样本量（{group}）：{sizes}。", f"Group sizes ({group}): {sizes}."))
                 lines.append("")
             tests = stats.get("group_tests", [])
             if tests:
@@ -302,10 +378,10 @@ def build_report(
                         f"{'yes' if t.get('significant_after_fdr') else 'no'} |"
                     )
                 lines.append("")
-                lines.append("_分组检验为探索性；正态性未自动检验，p 值为 BH-FDR 校正后结果；显著不等于因果。_")
+                lines.append(_t(is_zh, "_分组检验为探索性；正态性未自动检验，p 值为 BH-FDR 校正后结果；显著不等于因果。_", "_Group tests are exploratory; normality was not tested automatically; p-values are BH-FDR adjusted; significance is not causation._"))
                 lines.append("")
             else:
-                lines.append("未执行分组检验（组数不足、组内样本过少或组数过多）。")
+                lines.append(_t(is_zh, "未执行分组检验（组数不足、组内样本过少或组数过多）。", "No group tests were run (fewer than two groups, groups too small, or too many levels)."))
                 lines.append("")
         corr = stats.get("correlations", {})
         tc = corr.get("target_correlations")
@@ -326,10 +402,10 @@ def build_report(
             for item in pairs[:10]:
                 lines.append(f"| {item['a']} | {item['b']} | {_fmt(item.get('pearson_r'))} | {_fmt(item.get('spearman_r'))} | {item.get('n_pairwise')} |")
             lines.append("")
-        lines.append("_描述性统计与探索性检验的完整数值见 `stats.json`；相关矩阵见 `correlation_pearson.csv` / `correlation_spearman.csv`。_")
+        lines.append(_t(is_zh, "_描述性统计与探索性检验的完整数值见 `stats.json`；相关矩阵见 `correlation_pearson.csv` / `correlation_spearman.csv`。_", "_Full values are in `stats.json`; correlation matrices are in `correlation_pearson.csv` / `correlation_spearman.csv`._"))
         lines.append("")
     else:
-        lines.append("未找到 stats.json；请先执行 stats。")
+        lines.append(_t(is_zh, "未找到 stats.json；请先执行 stats。", "stats.json was not found; run stats first."))
         lines.append("")
 
     # Figures
@@ -345,14 +421,14 @@ def build_report(
             if path:
                 lines.append(f"![{caption}]({path})")
             lines.append("")
-            lines.append(f"_图源：`{path}`；类型：{item.get('type')}。_")
+            lines.append(_t(is_zh, f"_图源：`{path}`；类型：{item.get('type')}。_", f"_Source: `{path}`; type: {item.get('type')}._"))
             lines.append("")
     else:
-        lines.append("未生成图表（没有数值列或图表工具不可用）。")
+        lines.append(_t(is_zh, "未生成图表（没有数值列或图表工具不可用）。", "No figures were generated (no numeric columns or plotting unavailable)."))
         lines.append("")
     if figures and figures.get("warnings"):
         for warning in figures["warnings"]:
-            lines.append(f"- 图表警告：{warning}")
+            lines.append(_t(is_zh, f"- 图表警告：{warning}", f"- Figure warning: {warning}"))
         lines.append("")
 
     # Limitations
@@ -364,21 +440,21 @@ def build_report(
         lines.append(f"- {warning}")
     if cleaning and cleaning.get("warnings"):
         for warning in cleaning["warnings"]:
-            lines.append(f"- 清洗：{warning}")
+            lines.append(_t(is_zh, f"- 清洗：{warning}", f"- Cleaning: {warning}"))
     if not (stats or {}).get("group_tests"):
-        lines.append("- 未进行组间检验或未指定 group；不得据此声称组间差异显著或不显著。")
-    lines.append("- 未执行回归/因果建模；所有相关与组间差异均为观察性证据，不能直接解释为因果。")
+        lines.append(_t(is_zh, "- 未进行组间检验或未指定 group；不得据此声称组间差异显著或不显著。", "- No group test was run or no group was specified; do not claim group differences are significant or absent."))
+    lines.append(_t(is_zh, "- 未执行回归/因果建模；所有相关与组间差异均为观察性证据，不能直接解释为因果。", "- No regression or causal model was fitted; all correlations and group differences are observational and must not be interpreted as causal."))
     lines.append("")
 
     # Uncertainty
     lines.append(f"## {labels['uncertainty']}")
     lines.append("")
-    lines.append("- 本报告为通用 EDA 草稿；针对 `task.md` 的具体问题、阈值与业务口径仍待 Agent 逐项确认和补充。")
-    lines.append("- 未报告置信区间、测量误差模型或敏感性分析；研究结论需结合领域知识与额外验证。")
-    lines.append("- 异常值仅是 IQR 规则下的统计标记，不代表错误值；其处理规则需结合数据字典与研究设计。")
+    lines.append(_t(is_zh, "- 本报告为通用 EDA 草稿；针对 `task.md` 的具体问题、阈值与业务口径仍待 Agent 逐项确认和补充。", "- This is a generic EDA draft; task-specific questions, thresholds and definitions in `task.md` still need to be confirmed and added by the Agent."))
+    lines.append(_t(is_zh, "- 未报告置信区间、测量误差模型或敏感性分析；研究结论需结合领域知识与额外验证。", "- Confidence intervals, measurement-error models and sensitivity analyses are not reported; research conclusions need domain knowledge and further validation."))
+    lines.append(_t(is_zh, "- 异常值仅是 IQR 规则下的统计标记，不代表错误值；其处理规则需结合数据字典与研究设计。", "- IQR outliers are statistical flags, not proven errors; handling rules must consider the data dictionary and study design."))
     lines.append("")
     if citation:
-        lines.append("## 数据来源与引用" if language.lower().startswith("zh") else "## Data source and citation")
+        lines.append("## 数据来源与引用" if is_zh else "## Data source and citation")
         lines.append("")
         lines.append(citation)
         lines.append("")
@@ -386,29 +462,30 @@ def build_report(
     # Reproducibility evidence
     lines.append(f"## {labels['evidence']}")
     lines.append("")
-    lines.append("| 文件 | 作用 | SHA-256 |")
+    lines.append(_t(is_zh, "| 文件 | 作用 | SHA-256 |", "| File | Role | SHA-256 |"))
     lines.append("|---|---|---|")
-    for name, role in [
-        ("profile.json", "数据剖析、来源与哈希"),
-        ("cleaning_log.json", "清洗规则与逐步变化"),
-        ("stats.json", "描述统计、检验与相关结果"),
-        ("figures.json", "图表登记"),
-        ("provenance.json", "命令、trace_id、软件版本、参数"),
-    ]:
+    role_rows = [
+        ("profile.json", _t(is_zh, "数据剖析、来源与哈希", "data profile, source and hashes")),
+        ("cleaning_log.json", _t(is_zh, "清洗规则与逐步变化", "cleaning rules and step-by-step changes")),
+        ("stats.json", _t(is_zh, "描述统计、检验与相关结果", "descriptive statistics, tests and correlations")),
+        ("figures.json", _t(is_zh, "图表登记", "figure registry")),
+        ("provenance.json", _t(is_zh, "命令、trace_id、软件版本、参数", "commands, trace_id, versions, parameters")),
+    ]
+    for name, role in role_rows:
         path = run / name
         if path.exists():
             lines.append(f"| `{name}` | {role} | `{sha256_file(path)}` |")
         else:
-            lines.append(f"| `{name}` | {role} | 缺失 |")
+            lines.append(f"| `{name}` | {role} | {_t(is_zh, '缺失', 'missing')} |")
     if provenance:
         lines.append("")
-        lines.append(f"- 运行 trace_id：`{provenance.get('trace_id')}`；命令：`{provenance.get('command')}`；开始时间：{provenance.get('started_at')}。")
+        lines.append(_t(is_zh, f"- 运行 trace_id：`{provenance.get('trace_id')}`；命令：`{provenance.get('command')}`；开始时间：{provenance.get('started_at')}。", f"- trace_id: `{provenance.get('trace_id')}`; command: `{provenance.get('command')}`; started_at: {provenance.get('started_at')}."))
         versions = provenance.get("versions", {})
         if versions:
-            lines.append("- 软件版本：" + "；".join(f"{k}={v}" for k, v in versions.items() if k != "cwd") + "。")
-    lines.append("- 日志：项目 `logs/app-YYYYMMDD.log`（或运行指定 `--log-dir`）；按 trace_id 可检索全流程。")
+            lines.append(_t(is_zh, "- 软件版本：", "- Software versions: ") + "; ".join(f"{k}={v}" for k, v in versions.items() if k != "cwd") + ".")
+    lines.append(_t(is_zh, "- 日志：项目 `logs/app-YYYYMMDD.log`（或运行指定 `--log-dir`）；按 trace_id 可检索全流程。", "- Logs: `logs/app-YYYYMMDD.log` (or the run's `--log-dir`); search by trace_id for the full trail."))
     lines.append("")
-    lines.append("_本报告由脚本从证据文件生成；请勿手工修改报告中的数字而不更新对应统计结果。_")
+    lines.append(_t(is_zh, "_本报告由脚本从证据文件生成；请勿手工修改报告中的数字而不更新对应统计结果。_", "_This report was generated from evidence files; do not edit numbers without updating the corresponding results._"))
     lines.append("")
 
     text = "\n".join(lines)
