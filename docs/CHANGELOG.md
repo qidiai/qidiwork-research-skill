@@ -19,7 +19,7 @@
 - `scripts/clean_data.py`：11 个显式清洗 op（strip_whitespace、missing_tokens、coerce_numeric、rename、drop_columns、drop_duplicates、impute、flag_outliers、cap_outliers、drop_outliers、drop_missing）；每步 rows/cells/columns/detail 记入 `cleaning_log.json`；未知 op/缺列报错。
 - `scripts/eda_stats.py`：数值/类别摘要、分组统计、Welch t（Cohen's d）/单因素 ANOVA（eta²）、Levene、Kruskal-Wallis 参考、BH-FDR、Pearson/Spearman、目标相关；边界跳过并说明；`target` 作为分组时不报告 label-code 的 target 相关。
 - `scripts/make_figures.py`：直方图网格、分组箱线图、Pearson 热图、目标散点图；`figures.json` 登记。
-- `scripts/report_builder.py`：中/英 EDA 报告草稿（8 个必需章节，保存证据与哈希）。
+- `scripts/report_builder.py`：完整中/英 EDA 报告草稿（`--language zh|en`；8 个必需章节，保存证据与哈希；英文由 QA 验证 7 pass/0 warn/0 fail）。
 - `scripts/report_quality.py`：QA Rail，7 项常规检查（缺 stats 时追加 1 项）：必需章节、占位符、图引用、证据文件、哈希一致性、状态/不确定性披露、数字可追溯性；`--strict` 将 warning 当 fail。
 - `scripts/experience_bank.py`（PR 模块修正移植）：查询前自动老化、自动升级、可选 SQLite 长期层、词元匹配、seed 提示；资源失败不影响主流程。
 - `scripts/hypothesis_evaluator.py`（PR 模块修正移植）：LLM 分数钳制 1–10、维度分字段计分、英文关键词词边界、异常/非 mapping 回调回退；历史有界。
