@@ -1,0 +1,115 @@
+#!/usr/bin/env python3
+"""Build the text-only Skill submission bundle.
+
+Copies only files that belong to the Agent-callable skill (plus docs/submission
+notes) into ``dist/qidiwork-research-analysis-skill`` and validates the Bohrium
+SkillCo resource limits: <=50 UTF-8 text files, <=500 KB per file, <=2 MB total,
+no symlinks.  Tests, example datasets, run outputs and screenshots are excluded.
+"""
+
+from __future__ import annotations
+
+import shutil
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+from qidi_io import now_iso, sha256_file, write_json  # noqa: E402
+from qidi_logging import configure_logging, get_logger, new_trace_id  # noqa: E402
+
+LOG = get_logger("qidi.package")
+DEST = ROOT / "dist" / "qidiwork-research-analysis-skill"
+MANIFEST = ROOT / "dist" / "skill_manifest.json"
+MAX_FILES = 50
+MAX_FILE_BYTES = 500 * 1024
+MAX_TOTAL_BYTES = 2 * 1024 * 1024
+ROOT_FILES = ["SKILL.md", "README.md", "SUBMISSION.md", "GITHUB_URL.txt", "LICENSE", "THIRD_PARTY_NOTICES.md", "requirements.txt"]
+TEXT_SUFFIXES = {".md", ".py", ".json", ".txt", ".yml", ".yaml", ".csv"}
+
+
+def _select_files() -> list[Path]:
+    files: list[Path] = []
+    for name in ROOT_FILES:
+        path = ROOT / name
+        if path.exists():
+            files.append(path)
+        else:
+            LOG.warning("root file missing from package: %s", name)
+    for directory, pattern in [("docs", "*.md"), ("references", "*.md"), ("templates", "*")]:
+        for path in sorted((ROOT / directory).glob(pattern)):
+            if path.is_file() and path.suffix.lower() in TEXT_SUFFIXES:
+                files.append(path)
+    for path in sorted((ROOT / "scripts").glob("*")):
+        if path.is_file() and path.suffix.lower() in {".py", ".json"} and path.name != "build_skill_package.py":
+            files.append(path)
+    return files
+
+
+def validate(files: list[Path]) -> None:
+    if len(files) > MAX_FILES:
+        raise ValueError(f"skill package has {len(files)} files > {MAX_FILES}")
+    total = 0
+    for path in files:
+        if path.is_symlink():
+            raise ValueError(f"symlink not allowed in skill package: {path}")
+        suffix = path.suffix.lower()
+        if suffix not in TEXT_SUFFIXES and path.name != "LICENSE":
+            raise ValueError(f"non-text file not allowed: {path}")
+        data = path.read_bytes()
+        try:
+            data.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise ValueError(f"file is not valid UTF-8: {path}: {exc}") from exc
+        if len(data) > MAX_FILE_BYTES:
+            raise ValueError(f"file {path} is {len(data)} bytes > {MAX_FILE_BYTES}")
+        total += len(data)
+    if total > MAX_TOTAL_BYTES:
+        raise ValueError(f"skill package total {total} bytes > {MAX_TOTAL_BYTES}")
+
+
+def build() -> dict:
+    files = _select_files()
+    validate(files)
+    if DEST.exists():
+        shutil.rmtree(DEST)
+    DEST.mkdir(parents=True)
+    manifest_files = []
+    for src in files:
+        rel = src.relative_to(ROOT)
+        target = DEST / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, target)
+        manifest_files.append({"path": rel.as_posix(), "bytes": target.stat().st_size, "sha256": sha256_file(target)})
+    total = sum(item["bytes"] for item in manifest_files)
+    manifest = {
+        "schema_version": "1.0",
+        "built_at": now_iso(),
+        "destination": DEST.relative_to(ROOT).as_posix(),
+        "file_count": len(manifest_files),
+        "total_bytes": total,
+        "limits": {"max_files": MAX_FILES, "max_file_bytes": MAX_FILE_BYTES, "max_total_bytes": MAX_TOTAL_BYTES},
+        "checks": {
+            "file_count_ok": len(manifest_files) <= MAX_FILES,
+            "total_bytes_ok": total <= MAX_TOTAL_BYTES,
+            "all_utf8_text": True,
+            "no_symlinks": True,
+        },
+        "files": manifest_files,
+        "note": "Text-only Skill submission bundle. Examples, tests, run outputs and PNG/PPT/PDF/ZIP files are excluded. GITHUB_URL.txt still needs the real public repository URL before submission.",
+    }
+    write_json(MANIFEST, manifest)
+    LOG.info("built skill package dest=%s files=%d bytes=%d", DEST, len(manifest_files), total)
+    return manifest
+
+
+def main() -> int:
+    configure_logging(ROOT / "logs", trace_id=new_trace_id())
+    manifest = build()
+    print(f"Built {manifest['destination']}: {manifest['file_count']} files, {manifest['total_bytes']} bytes")
+    print("Manifest:", MANIFEST)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,182 @@
+# 数据与产物契约
+
+本文件补充 `SKILL.md` 的输出字段定义，方便 Agent 或下游程序核对。`scripts/analyze.py` 生成的文件均用 UTF-8；JSON 中的非有限浮点会写为 `null`。
+
+## 1. 输入
+
+`profile`/`pipeline` 的 `--input` 支持：
+
+- `.csv` / `.tsv`：UTF-8（含 BOM）优先，回退 utf-8、gb18030、latin-1。
+- `.json`（记录数组或列字典）、`.jsonl` / `.ndjson`。
+- `.sqlite` / `.sqlite3` / `.db`：只读打开。数据库只有一个用户表时可省略 `--table`；多表必须 `--table`，未知表会报错并列出可用表。`--sql` 可执行只读 SELECT（与 `--table` 二选一）。
+- `.xlsx` / `.xls`：需安装对应 pandas 引擎（未列入 v0.1 验收）。
+
+`--out` / `--run-dir` 保存全部产物。**新输入用新 run 目录**，避免上一次的 stats/report 残留造成证据不一致。
+
+## 2. profile.json
+
+```json
+{
+  "schema_version": "1.0",
+  "generated_at": "ISO-8601 with offset",
+  "dataset": {"id": "...", "path": "...", "format": "csv", "sha256": "...", "size_bytes": 0, "table": null, "tables": null, "table_row_counts": null, "n_rows": 0, "n_columns": 0},
+  "shape": {"n_rows": 0, "n_columns": 0},
+  "column_kind_counts": {"numeric": 0, "categorical": 0},
+  "columns": [{"name": "...", "dtype": "...", "kind": "numeric|categorical|text|identifier|datetime", "non_null": 0, "missing": 0, "missing_rate": 0.0, "unique": 0, "flags": [], "mean": 0.0, "std": 0.0, "outlier_count_iqr": 0}],
+  "duplicates": {"duplicate_rows": 0, "duplicate_row_rate": 0.0, "duplicate_columns": []},
+  "missing": {"cells": 0, "rate": 0.0},
+  "candidate_targets": ["..."],
+  "candidate_groups": ["..."],
+  "warnings": ["..."],
+  "suggestions": ["..."],
+  "experience_hints": [{"record_id": "...", "tier": "long", "text": "...", "disclaimer": "..."}]
+}
+```
+
+- `kind` 为启发式：数值 dtype → numeric；datetime → datetime；唯一值低 → categorical；唯一值高且平均长度 ≤32 → identifier，>32 → text，长文本 → text。最终类型需结合数据字典确认。
+- `flags` 可能值：`has_missing`, `high_missing`（≥30%）, `constant`, `unique_per_row`, `id_like`, `possible_id_numeric`, `looks_numeric_as_text`, `has_surrounding_whitespace`。
+- `outlier_*` 为 1.5×IQR 规则的描述统计，不是错误判定；只计非空数值。
+- `experience_hints` 来自本地 seed 经验库，仅提示，不是数据证据。
+
+## 3. cleaning_log.json
+
+```json
+{
+  "schema_version": "1.0",
+  "generated_at": "...",
+  "dataset_id": "...",
+  "input_path": "...",
+  "input_sha256": "...",
+  "output_path": "...",
+  "output_sha256": "...",
+  "table": null,
+  "config": {"steps": []},
+  "steps": [
+    {"step": 1, "op": "drop_duplicates", "params": {"subset": ["sample_id"], "keep": "first"},
+     "rows_before": 26, "rows_after": 24, "rows_changed": -2,
+     "missing_before": 2, "missing_after": 2,
+     "cells_changed": 0, "columns_affected": [], "detail": {"subset": ["sample_id"], "keep": "first", "removed": 2}}
+  ],
+  "summary": {
+    "original_rows": 26, "final_rows": 24, "rows_removed": 2,
+    "original_columns": [], "final_columns": [], "added_columns": [], "removed_columns": [],
+    "original_missing_cells": 2, "final_missing_cells": 0, "missing_delta": -2,
+    "original_duplicate_rows": 2, "final_duplicate_rows": 0, "steps_executed": 7
+  },
+  "warnings": [],
+  "note": "No cleaning is performed unless listed in config.steps."
+}
+```
+
+- `cells_changed` 表示该步直接改动的单元格数（去重/删行另由 `rows_changed`/`detail.removed` 描述；`coerce_numeric` 仅统计无法解析而变缺失的单元格，类型整体转换不重复计数）。
+- 默认零步骤也写 log，`cleaned.csv` 是输入副本（BOM 可能不同，内容等价；哈希以 `cleaning_log.output_sha256` 为准）。
+- 失败步骤直接抛 `CleaningError`，不会写“成功”的日志。未知 op、缺列、无效参数必须修正后重跑。
+
+## 4. stats.json
+
+```json
+{
+  "schema_version": "1.0",
+  "dataset": {"id": "...", "input_sha256": "...", "analysis_path": "...", "analysis_sha256": "..."},
+  "parameters": {"target": "species", "group": "species", "alpha": 0.05},
+  "shape": {"n_rows": 150, "n_columns": 5},
+  "numeric_columns": ["..."], "categorical_columns": ["..."],
+  "numeric_summary": [{"column": "...", "n": 150, "missing": 0, "mean": 0.0, "median": 0.0, "std": 0.0, "min": 0.0, "q1": 0.0, "q3": 0.0, "max": 0.0, "skew": 0.0}],
+  "categorical_summary": [{"column": "...", "n": 150, "missing": 0, "unique": 3, "top_values": [{"value": "...", "count": 50}]}],
+  "group_summary": [{"group": "...", "n": 50, "stats": {"col": {"n": 50, "mean": 0.0, "std": 0.0, "median": 0.0}}}],
+  "group_tests": [
+    {"column": "petal_length_cm", "group_column": "species", "test": "one_way_anova",
+     "n_total": 150, "groups": [{"group": "...", "n": 50, "mean": 0.0, "std": 0.0}],
+     "statistic": 1180.16, "p_value": 2.857e-91, "p_value_fdr": 1.143e-90,
+     "effect_size_name": "eta_squared", "effect_size": 0.941,
+     "levene_statistic": 0.0, "levene_p_value": 0.0, "kruskal_statistic": 0.0, "kruskal_p_value": 0.0,
+     "alpha": 0.05, "significant_after_fdr": true,
+     "assumptions": ["exploratory; normality not tested automatically"]}
+  ],
+  "correlations": {"pearson_matrix": {}, "spearman_matrix": {}, "top_pairs": [{"a": "...", "b": "...", "pearson_r": 0.0, "spearman_r": 0.0, "n_pairwise": 150}], "target_correlations": [{"feature": "...", "n": 150, "pearson_r": 0.0, "pearson_p": 0.0, "pearson_p_fdr": 0.0, "spearman_r": 0.0, "spearman_p": 0.0}]},
+  "warnings": [], "assumptions": [], "notes": {}
+}
+```
+
+- 两组：`test="welch_t"`，`effect_size_name="cohen_d"`（pooled SD，差值 = 第二组均值 − 第一组均值；组按字符串排序后确定第一/第二）；`df` 为 Welch 自由度。
+- 三组及以上：`test="one_way_anova"`，`effect_size_name="eta_squared"`（SS_between / SS_total）。
+- 组内 n<2、组数<2、所有组零方差、组数>12 → `skipped=true` 并写 `reason`；不会伪报检验。
+- 每组检验若有效，附 Levene（中位数中心）与 Kruskal-Wallis 参考值（失败时写 `*_warning`）。
+- 所有主检验的 p 值经 BH-FDR；`significant_after_fdr = p_fdr < alpha`。正态性不自动检验；小样本 n<30 给 warning。
+- 以 `_outlier_iqr`/`_outlier_zscore` 结尾的列不参与数值摘要、检验与相关，避免衍生 flag 污染结果。
+- `target` 仅当为数值时计算 `target_correlations`；分类目标通常设为 `group`。
+
+## 5. figures.json
+
+```json
+{"schema_version": "1.0", "generated_at": "...", "dataset_id": "...",
+ "figures": [{"id": "fig_distributions", "type": "histograms", "path": "figures/distributions.png", "title": "...", "numeric_columns": [], "source_sha256": "..."}],
+ "warnings": [], "note": "Figures are descriptive only; ..."}
+```
+
+- 标准 id：`fig_distributions`, `fig_boxplots_by_group`, `fig_correlation_heatmap`, `fig_target_scatter`。
+- 若列>12，仅前 12 个绘图；>20 个相关列热图仅用前 20。报告参考文献有警告。
+- 无 matplotlib 会报错并记录；若没有数值列则空图登记并写 warnings。
+
+## 6. qa_report.json
+
+```json
+{"schema_version": "1.0", "generated_at": "...", "report": "...", "report_sha256": "...",
+ "passed": true, "strict": false,
+ "summary": {"pass": 7, "warn": 0, "fail": 0},
+ "checks": [{"id": "required_sections", "status": "pass|warn|fail", "detail": "...", "evidence": {}}],
+ "warnings": [], "failed": [],
+ "note": "pass=no blocking structural issue found; this gate does not prove scientific correctness."}
+```
+
+检查项：`required_sections`, `placeholders`, `figure_references`, `evidence_files`, `hash_consistency`, `status_disclosure`, `numeric_traceability`, `stats_available`。缺失章节/占位符/缺失必需文件/缺失图片→fail；数字追溯/未登记图片/哈希不一致等→warn（strict 时当 fail）。`numeric_traceability` 将报告数字与 profile/stats/cleaning_log/figures/provenance 中的数值比较；不匹配可能来自派生数字、舍入或说明性阈值，需人工复核。
+
+## 7. result.json（本 Skill 信封）
+
+```json
+{
+  "schema_version": "1.0", "case_id": "...", "generated_at": "...",
+  "status": "success|partial|failed",
+  "source": {"input": {"path": "...", "sha256": "...", "format": "...", "table": null, "n_rows": 0, "n_columns": 0}, "citation": "..."},
+  "summary": {"n_rows": 0, "n_columns": 0, "language": "zh", "report": "report.md", "qa_passed": true, "note": "..."},
+  "results": {"analysis_type": "exploratory_data_analysis", "parameters": {"target": null, "group": null, "alpha": 0.05}, "headline": {...}, "statistics_ref": "stats.json", "report_ref": "report.md"},
+  "evidence": {"artifacts": {"profile.json": {"path": "profile.json", "role": "...", "sha256": "...", "bytes": 0}}, "provenance": "provenance.json", "cleaning_log": "cleaning_log.json", "report": "report.md", "qa_report": "qa_report.json"},
+  "uncertainty": {"level": "exploratory", "assumptions": [], "warnings": [], "note": "..."},
+  "exceptions": [], "change_records": [], "qa": {"passed": true, "summary": {}, "warnings": [], "failed": []},
+  "extensions": {"experience_hints": [], "hypothesis_evaluator": "not_run_by_pipeline", "trajectory_compressor": "not_run_by_pipeline"},
+  "trace_id": "..."
+}
+```
+
+- `headline` 从数据自动提取：缺失单元格、重复行、清洗步数/删除行数、检验数量、FDR 显著项、Top 相关、目标/分组。它是摘要索引，不代替 `stats.json` 的完整结果。
+- `result.json` 不包含自己的哈希；`evidence.artifacts` 里不含 `result.json`。其他文件的哈希在 assemble 时计算。
+- `status` 与 `qa`：`success` 要求 QA 通过；若调用 `assemble --status success` 但 QA 未通过，会自动降级为 `partial` 并在日志/异常中说明。
+- 与玻尔 `output_contract` 合并时保留上述键，同时补齐契约要求；最终写到 `/app/output/result.json` 或题面指定位置。
+
+## 8. provenance.json
+
+```json
+{"schema_version": "1.0", "dataset_id": "...", "trace_id": "...",
+ "started_at": "...", "updated_at": "...",
+ "commands": [{"command": "...", "at": "...", "trace_id": "..."}],
+ "stages": [{"stage": "profile", "at": "...", "trace_id": "..."}],
+ "versions": {"python": "3.12", "platform": "...", "numpy": "...", "pandas": "...", "scipy": "...", "matplotlib": "..."},
+ "input": {"path": "...", "sha256": "...", "format": "...", "table": null, "n_rows": 0, "n_columns": 0},
+ "parameters": {"dataset_id": "...", "target": null, "group": null, "alpha": 0.05},
+ "clean_config": {"path": null, "sha256": null, "steps_executed": 0},
+ "citation": "..."}
+```
+
+- 每个阶段追加 `stages`、`commands`，不覆盖初始输入哈希；`do_profile` 新建 provenance。
+- 命令字段使用进程 `sys.argv`；本地直接调用 Python API 时可能显示宿主进程参数，CLI 使用时记录实际命令。
+
+## 9. 日志
+
+`logs/app-YYYYMMDD.log`，行格式示例：
+
+```text
+2026-12-16T23:31:47+08:00 INFO qidi.analyze do_profile analyze.py:268 [a1b2c3d4e5f6] profile stage done dir=... elapsed_s=0.123 hints=4
+```
+
+- 参数：`--log-dir`（默认 `logs`，env `QIDI_LOG_DIR`）、`--log-level`（默认 `INFO`，env `QIDI_LOG_LEVEL`）、`--trace-id`（默认 env `QIDI_TRACE_ID` 或随机 12 位）。保留期 `QIDI_LOG_RETENTION_DAYS` 默认 14 天。
+- 失败日志包含 `command failed command=... inputs=<截断 JSON> error_type=... error=...` 与完整堆栈；`trace_id` 贯穿同一进程的全部阶段。

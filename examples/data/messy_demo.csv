@@ -1,0 +1,27 @@
+﻿sample_id,group,value,note
+S001,Control,39.6,batch-A
+S002,Treatment,44.5, batch-B 
+S003,Control,46.4,batch-A
+S004,Treatment,, batch-B 
+S005,Control,52.0,batch-A
+S006,Treatment,56.9, batch-B 
+S007,Control,57.6,batch-A
+S008,Treatment,41.5, batch-B 
+S009,Control,43.4,batch-A
+S010,Treatment,?, batch-B 
+S011,Control,49.0,batch-A
+S012,Treatment,53.9, batch-B 
+S013,Control,999,batch-A
+S014,Treatment,59.5, batch-B 
+S015,Control,40.4,batch-A
+S016,Treatment,44.1, batch-B 
+S017,Control,46.0,batch-A
+S018,Treatment,, batch-B 
+S019,Control,51.6,batch-A
+S020,Treatment,56.5, batch-B 
+S021,Control,58.4,batch-A
+S022,Treatment,41.1, batch-B 
+S023,Control,43.0,batch-A
+S024,Treatment,47.9, batch-B 
+S001,Control,39.6,batch-A
+S002,Treatment,44.5, batch-B 

@@ -1,0 +1,196 @@
+{
+  "schema_version": "1.0",
+  "description": "Initial analyst playbook entries for TieredExperienceBank. These are planning hints, not evidence about any dataset. Adapted from JiuwenSwarm PR !7492's tiered experience idea.",
+  "entries": [
+    {
+      "record_id": "exp_missing_explicit",
+      "tier": "long",
+      "task_type": "data-analysis",
+      "payload": {
+        "title": "Missing values need an explicit rule",
+        "text": "数据有缺失 missing 时，先读数据字典并报告每列缺失数量与比例；区分结构性缺失与随机缺失，再选择保留、标记、插补或删除，并把规则写入 cleaning_log。不要默认 dropna 后仍对原始样本量下结论。",
+        "tags": ["missing", "data-quality"]
+      }
+    },
+    {
+      "record_id": "exp_missing_impute_sensitivity",
+      "tier": "long",
+      "task_type": "data-analysis",
+      "payload": {
+        "title": "Compare complete-case and imputed results",
+        "text": "缺失值 missing impute：均值或中位数插补会压缩方差；若缺失比例不低，做完整案例与插补后的敏感性比较，并说明插补假设。",
+        "tags": ["missing", "impute", "sensitivity"]
+      }
+    },
+    {
+      "record_id": "exp_outlier_is_not_error",
+      "tier": "long",
+      "task_type": "data-analysis",
+      "payload": {
+        "title": "Outliers are flags, not automatically errors",
+        "text": "异常值 outlier：IQR 或 z-score 只是统计标记，不等于错误记录。先核对单位、录入与领域范围，再决定保留、缩尾或删除；默认保留并在报告中披露异常数量与影响。",
+        "tags": ["outlier", "data-quality"]
+      }
+    },
+    {
+      "record_id": "exp_duplicates_definition",
+      "tier": "long",
+      "task_type": "data-analysis",
+      "payload": {
+        "title": "Duplicates need a definition",
+        "text": "重复行 duplicate：先说明是完全重复还是按关键列重复；重复观测可能是真实重复测量。任何去重都要记录去重键、保留策略与删除行数。",
+        "tags": ["duplicate", "data-quality"]
+      }
+    },
+    {
+      "record_id": "exp_group_tests",
+      "tier": "long",
+      "task_type": "data-analysis",
+      "payload": {
+        "title": "Group comparisons need sample sizes and effect sizes",
+        "text": "组间比较 group：先报告每组样本量 n 与分布；两组用 Welch t 检验，三组及以上用单因素 ANOVA。不要只报 p 值，要一起给效应量和不确定性；小样本组或零方差组不要强行解释。",
+        "tags": ["group", "statistics"]
+      }
+    },
+    {
+      "record_id": "exp_multiple_testing",
+      "tier": "long",
+      "task_type": "data-analysis",
+      "payload": {
+        "title": "Multiple comparisons inflate false positives",
+        "text": "同时检验多个变量或做多次组间比较时，报告 BH-FDR 校正后的 p 值；未校正 p 值只作探索性参考。不要挑选最显著的一个结果当成确证。",
+        "tags": ["group", "statistics", "multiple-testing"]
+      }
+    },
+    {
+      "record_id": "exp_correlation_not_causation",
+      "tier": "long",
+      "task_type": "data-analysis",
+      "payload": {
+        "title": "Correlation is not causation",
+        "text": "相关 correlation：同时报告 Pearson 与 Spearman（或散点图）；异常值、非线性、分组结构和混杂都可能制造或掩盖相关。相关结果不能直接写成因果结论。",
+        "tags": ["correlation", "statistics"]
+      }
+    },
+    {
+      "record_id": "exp_small_sample",
+      "tier": "long",
+      "task_type": "data-analysis",
+      "payload": {
+        "title": "Small samples make estimates unstable",
+        "text": "小样本 small sample（n<30 或某组 n<10）：描述统计与检验都不稳定；报告 n，考虑置信区间或非参数方法，避免过度解读显著性。",
+        "tags": ["small sample", "statistics"]
+      }
+    },
+    {
+      "record_id": "exp_binary_balance",
+      "tier": "long",
+      "task_type": "data-analysis",
+      "payload": {
+        "title": "Check binary group balance",
+        "text": "二分类 binary 目标或分组：报告各类样本量、比例与是否失衡；若类别很少，不要只报总体准确率，按组报告结果并说明不确定性。",
+        "tags": ["binary", "group", "classification"]
+      }
+    },
+    {
+      "record_id": "exp_numeric_conversion",
+      "tier": "long",
+      "task_type": "data-analysis",
+      "payload": {
+        "title": "Numeric-looking text should be coerced explicitly",
+        "text": "看起来是数字的文本列需要显式转换 conversion/coerce_numeric：记录有多少值转换失败并成为缺失，不要把失败值悄悄当 0。",
+        "tags": ["conversion", "data-quality"]
+      }
+    },
+    {
+      "record_id": "exp_constant_columns",
+      "tier": "long",
+      "task_type": "data-analysis",
+      "payload": {
+        "title": "Constant columns carry no information",
+        "text": "常量列 constant：方差为 0，不应进入相关矩阵或组间检验；报告中明确排除理由，不要仅因缺失结果就忽略它。",
+        "tags": ["constant", "data-quality"]
+      }
+    },
+    {
+      "record_id": "exp_units_and_domain",
+      "tier": "long",
+      "task_type": "data-analysis",
+      "payload": {
+        "title": "Confirm units and domain-valid ranges",
+        "text": "检查单位、量纲与领域范围：例如年龄不能为负、比例应在 0–1 或 0–100 之间。单位不一致时先统一再比较，并在报告写清原始单位与换算。",
+        "tags": ["units", "data-quality"]
+      }
+    },
+    {
+      "record_id": "exp_collinearity",
+      "tier": "long",
+      "task_type": "data-analysis",
+      "payload": {
+        "title": "Correlated predictors complicate interpretation",
+        "text": "多个高度相关的自变量 collinearity：先报告相关矩阵，避免把多重共线变量的回归系数分别当作独立效应；必要时降维或说明局限。",
+        "tags": ["correlation", "modeling", "collinearity"]
+      }
+    },
+    {
+      "record_id": "exp_data_leakage",
+      "tier": "long",
+      "task_type": "data-analysis",
+      "payload": {
+        "title": "Avoid leakage and use honest validation",
+        "text": "建模前检查数据泄漏：ID、时间、后验字段或由目标直接派生的列不应作为特征；若有时间顺序，使用时间切分而不是随机切分，并保持同分布评估口径。",
+        "tags": ["modeling", "leakage", "validation"]
+      }
+    },
+    {
+      "record_id": "exp_cleaning_order",
+      "tier": "long",
+      "task_type": "data-analysis",
+      "payload": {
+        "title": "Cleaning order changes the result",
+        "text": "清洗顺序会改变结果：先明确去重、类型转换、缺失处理的先后并写入日志；不要在同一行里先删缺失再做异常值规则又说不清样本量变化。",
+        "tags": ["cleaning", "data-quality"]
+      }
+    },
+    {
+      "record_id": "exp_report_traceability",
+      "tier": "long",
+      "task_type": "data-analysis",
+      "payload": {
+        "title": "Every reported number should map to evidence",
+        "text": "报告中的每个结果数字都要能对应到 stats.json、表格或图；不要手工重算或四舍五入后再改变含义；写清缺失、异常、失败与不确定性。",
+        "tags": ["reporting", "evidence", "qa"]
+      }
+    },
+    {
+      "record_id": "exp_reproducibility",
+      "tier": "long",
+      "task_type": "data-analysis",
+      "payload": {
+        "title": "Record versions, seeds and hashes",
+        "text": "复现 reproducibility：保存输入 SHA-256、软件版本、随机种子、参数与输出清单；随机过程固定种子，并保留运行日志与 trace_id。",
+        "tags": ["reproducibility", "provenance"]
+      }
+    },
+    {
+      "record_id": "exp_sqlite_readonly",
+      "tier": "long",
+      "task_type": "data-analysis",
+      "payload": {
+        "title": "Use read-only SQLite queries and check joins",
+        "text": "SQLite 输入可读但不要修改原库：先列出表与行数，检查主键、JOIN 基数与重复匹配；把实际 SQL 和行数写进 provenance，避免 JOIN 放大行数后仍当作原样本。",
+        "tags": ["sqlite", "data-loading", "duplicate"]
+      }
+    },
+    {
+      "record_id": "exp_target_leakage",
+      "tier": "long",
+      "task_type": "data-analysis",
+      "payload": {
+        "title": "Define the outcome before exploring",
+        "text": "先依据 task.md 定义主结果与目标变量 target；不要把事后挑选的显著结果当预注册结论；检查目标是否是后验字段或与特征同义，避免 leakage。",
+        "tags": ["target", "study-design", "leakage"]
+      }
+    }
+  ]
+}

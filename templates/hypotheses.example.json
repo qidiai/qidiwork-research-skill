@@ -1,0 +1,32 @@
+{
+  "note": "Example candidate analysis paths for planning. The evaluator is a heuristic decision aid; task requirements come first. Adapt wording to the actual task and data.",
+  "hypotheses": [
+    {
+      "title": "Descriptive profile and data-quality audit",
+      "problem": "Before answering any comparative question, understand the rows, columns, missingness, duplicates and odd values.",
+      "approach": "Profile all columns, report missing/duplicates/IQR outliers, validate numeric-looking text and candidate identifiers.",
+      "data": "All columns of the cleaned table; available sample sizes and units from the data dictionary.",
+      "risks": "Automatic type guesses can be wrong; missingness may be structural; no causal claims.",
+      "novelty": "Standard exploratory practice; novelty is low.",
+      "impact": "Important prerequisite for trustworthy downstream analysis and reproducible reporting."
+    },
+    {
+      "title": "Compare a numeric outcome across groups",
+      "problem": "The task asks whether a measurement differs between defined groups and how large the difference is.",
+      "approach": "Check group sizes; use Welch t-test for two groups or one-way ANOVA for three or more groups; report effect size, Levene and BH-FDR; investigate with boxplots and robust Kruskal-Wallis as a reference.",
+      "data": "Numeric outcome column and categorical group column defined by task.md after explicit cleaning.",
+      "risks": "Normality and independence are not guaranteed by the data; unequal variances; multiple outcomes inflate false positives; small groups unstable.",
+      "novelty": "Standard statistical comparison, not a new method.",
+      "impact": "Practical decision evidence if the effect is large and consistent, but not causal proof."
+    },
+    {
+      "title": "Explore monotonic and linear associations",
+      "problem": "The task asks which variables co-vary with a continuous target or with each other.",
+      "approach": "Compute Pearson and Spearman correlations with pairwise complete observations, inspect scatterplots, flag outlier influence, and report FDR-adjusted p-values for target correlations.",
+      "data": "Continuous variables; exclude identifier and constant columns; report sample size per pair.",
+      "risks": "Outliers and nonlinearity can distort Pearson r; confounding and autocorrelation remain; correlation is not causation.",
+      "novelty": "Standard correlational analysis.",
+      "impact": "Useful for generating hypotheses and ranking candidate features, not for causal claims."
+    }
+  ]
+}

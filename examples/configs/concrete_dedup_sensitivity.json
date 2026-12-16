@@ -1,0 +1,9 @@
+{
+  "steps": [
+    {"op": "drop_duplicates", "keep": "first"}
+  ],
+  "notes": [
+    "Sensitivity variant only: UCI Concrete contains exact duplicate rows. Dropping them may or may not be justified for a given study; compare with the unmodified analysis before deciding.",
+    "This config must not be described as a required cleaning recipe for the official Bohrium case."
+  ]
+}

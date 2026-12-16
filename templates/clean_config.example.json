@@ -1,0 +1,15 @@
+{
+  "steps": [
+    {"op": "strip_whitespace", "columns": "*"},
+    {"op": "missing_tokens", "tokens": ["", "NA", "N/A", "NaN", "?", "missing"]},
+    {"op": "coerce_numeric", "columns": ["value"]},
+    {"op": "drop_duplicates", "subset": ["sample_id"], "keep": "first"},
+    {"op": "impute", "column": "value", "method": "median"},
+    {"op": "flag_outliers", "columns": ["value"], "method": "iqr", "k": 1.5},
+    {"op": "cap_outliers", "columns": ["value"], "method": "iqr", "k": 1.5}
+  ],
+  "notes": [
+    "Example only; these column names match examples/data/messy_demo.csv. Adapt every rule to your data dictionary and task.md before use.",
+    "This is a synthetic demo. Do not transfer the same cleaning rules blindly to other datasets."
+  ]
+}

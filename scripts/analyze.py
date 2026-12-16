@@ -1,0 +1,734 @@
+#!/usr/bin/env python3
+"""Command line entry point for the QidiWork Research Analysis Skill.
+
+Examples (from the repository root)::
+
+    python scripts/analyze.py pipeline --id iris_demo --input examples/data/iris.csv \
+        --out examples/runs/iris_demo --target species
+    python scripts/analyze.py profile --id concrete_demo --input examples/data/concrete.csv \
+        --out examples/runs/concrete_demo
+    python scripts/analyze.py stats --run-dir examples/runs/concrete_demo --target compressive_strength
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+import time
+from pathlib import Path
+from typing import Any
+
+# Allow running as `python scripts/analyze.py` from any working directory.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import pandas as pd
+
+from clean_data import CleaningError, clean_file
+from eda_stats import analyze_stats_dataframe, stats_file
+from experience_bank import suggest_for_profile
+from make_figures import make_figures
+from profile_data import profile_dataframe, profile_file, profile_markdown
+from qidi_io import get_versions, now_iso, read_json, read_table, sha256_file, write_json
+from qidi_logging import configure_logging, get_logger, get_trace_id, log_environment, new_trace_id
+from report_builder import build_report
+from report_quality import write_qa
+
+VERSION = "0.1.0"
+LOG = get_logger("qidi.analyze")
+
+
+# ---------------------------------------------------------------------------
+# helpers
+
+
+def _ensure_dir(path: str | Path) -> Path:
+    directory = Path(path)
+    directory.mkdir(parents=True, exist_ok=True)
+    return directory
+
+
+def _prov_path(run_dir: Path) -> Path:
+    return run_dir / "provenance.json"
+
+
+def _load_prov(run_dir: Path) -> dict[str, Any] | None:
+    path = _prov_path(run_dir)
+    if not path.exists():
+        return None
+    payload = read_json(path)
+    return payload if isinstance(payload, dict) else None
+
+
+def _save_prov(run_dir: Path, prov: dict[str, Any]) -> None:
+    write_json(_prov_path(run_dir), prov)
+
+
+def _stage(prov: dict[str, Any], name: str, *, extra: dict[str, Any] | None = None) -> None:
+    entry = {"stage": name, "at": now_iso(), "trace_id": get_trace_id()}
+    if extra:
+        entry.update(extra)
+    prov.setdefault("stages", []).append(entry)
+    prov["updated_at"] = now_iso()
+
+
+def _input_from_meta(meta: dict[str, Any]) -> dict[str, Any]:
+    keys = ["path", "file_name", "format", "table", "tables", "table_row_counts", "sha256", "size_bytes", "n_rows", "n_columns", "columns"]
+    return {k: meta.get(k) for k in keys if k in meta}
+
+
+def _input_from_profile(profile: dict[str, Any]) -> dict[str, Any]:
+    ds = profile.get("dataset", {})
+    return {
+        "path": ds.get("path"),
+        "format": ds.get("format"),
+        "table": ds.get("table"),
+        "tables": ds.get("tables"),
+        "table_row_counts": ds.get("table_row_counts"),
+        "sha256": ds.get("sha256"),
+        "size_bytes": ds.get("size_bytes"),
+        "n_rows": ds.get("n_rows"),
+        "n_columns": ds.get("n_columns"),
+        "columns": [c["name"] for c in profile.get("columns", [])],
+    }
+
+
+def _read_provenance_or_error(run_dir: Path) -> dict[str, Any]:
+    prov = _load_prov(run_dir)
+    if prov is None:
+        raise FileNotFoundError(f"provenance.json not found in {run_dir}; run `profile` first")
+    return prov
+
+
+def _analysis_frame(run_dir: Path, prov: dict[str, Any]) -> tuple[pd.DataFrame, str, str]:
+    """Return (frame, analysis_path, input_sha256) preferring cleaned.csv."""
+
+    cleaned = run_dir / "cleaned.csv"
+    if cleaned.exists():
+        frame, _meta = read_table(cleaned)
+        return frame, str(cleaned), str((prov.get("input") or {}).get("sha256") or "")
+    input_info = prov.get("input") or {}
+    path = input_info.get("path")
+    if not path:
+        raise FileNotFoundError("provenance has no input path; rerun profile with --input")
+    frame, _meta = read_table(path, table=input_info.get("table"))
+    return frame, str(path), str(input_info.get("sha256") or "")
+
+
+def _auto_stats_choices(run_dir: Path, frame: pd.DataFrame, target: str | None, group: str | None) -> tuple[str | None, str | None]:
+    """Use profile candidate hints only when the caller did not specify them."""
+
+    profile_path = run_dir / "profile.json"
+    profile = read_json(profile_path) if profile_path.exists() else {}
+    if target is None:
+        candidates = [c for c in profile.get("candidate_targets", []) if c in frame.columns]
+        if candidates:
+            target = candidates[0]
+            LOG.info("auto-selected target=%s from profile hint", target)
+    if target is not None and group is None and target in frame.columns:
+        series = frame[target]
+        categorical_target = not pd.api.types.is_numeric_dtype(series)
+        # Integer-coded labels such as wine_class (1/2/3) are categorical in
+        # meaning even though the CSV reader inferred an integer dtype.
+        if pd.api.types.is_integer_dtype(series) and int(series.nunique()) <= 12:
+            lowered = target.lower()
+            if any(hint in lowered for hint in ("class", "label", "group", "category", "type", "code", "status", "stage", "outcome")):
+                categorical_target = True
+        if categorical_target:
+            group = target
+            LOG.info("target=%s is categorical; using it as group", target)
+    return target, group
+
+
+# ---------------------------------------------------------------------------
+# stage functions
+
+
+def do_profile(
+    run_dir: str | Path,
+    *,
+    dataset_id: str,
+    input_path: str | Path,
+    table: str | None = None,
+    sql: str | None = None,
+    citation: str | None = None,
+    trace_id: str | None = None,
+) -> dict[str, Any]:
+    out = _ensure_dir(run_dir)
+    started = time.perf_counter()
+    frame, meta = read_table(input_path, table=table, sql=sql)
+    profile = profile_dataframe(frame, meta, dataset_id=dataset_id)
+    hints = suggest_for_profile(profile)
+    profile["experience_hints"] = hints
+    write_json(out / "profile.json", profile)
+    (out / "profile.md").write_text(profile_markdown(profile), encoding="utf-8")
+    prov = {
+        "schema_version": "1.0",
+        "dataset_id": dataset_id,
+        "trace_id": trace_id or get_trace_id(),
+        "started_at": now_iso(),
+        "updated_at": now_iso(),
+        "commands": [{"command": " ".join(sys.argv), "at": now_iso(), "trace_id": trace_id or get_trace_id()}],
+        "stages": [{"stage": "profile", "at": now_iso(), "trace_id": get_trace_id()}],
+        "versions": get_versions(),
+        "input": _input_from_meta(meta),
+        "parameters": {"dataset_id": dataset_id},
+        "clean_config": None,
+        "citation": citation,
+    }
+    _save_prov(out, prov)
+    LOG.info("profile stage done dir=%s elapsed_s=%.3f hints=%d", out, time.perf_counter() - started, len(hints))
+    return profile
+
+
+def do_clean(run_dir: str | Path, *, config_path: str | Path | None = None) -> dict[str, Any]:
+    out = _ensure_dir(run_dir)
+    prov = _read_provenance_or_error(out)
+    input_info = prov.get("input") or {}
+    if not input_info.get("path"):
+        raise FileNotFoundError("provenance has no input path")
+    started = time.perf_counter()
+    _clean, log = clean_file(
+        input_info["path"],
+        dataset_id=str(prov.get("dataset_id") or out.name),
+        out_dir=out,
+        config_path=config_path,
+        table=input_info.get("table"),
+    )
+    prov["clean_config"] = {
+        "path": str(config_path) if config_path else None,
+        "sha256": sha256_file(config_path) if config_path and Path(config_path).exists() else None,
+        "steps_executed": log["summary"]["steps_executed"],
+    }
+    prov.setdefault("parameters", {})["cleaning"] = {
+        "steps_executed": log["summary"]["steps_executed"],
+        "rows_removed": log["summary"]["rows_removed"],
+        "original_rows": log["summary"]["original_rows"],
+        "final_rows": log["summary"]["final_rows"],
+    }
+    prov.setdefault("commands", []).append({"command": " ".join(sys.argv), "at": now_iso(), "trace_id": get_trace_id()})
+    _stage(prov, "clean", extra={"steps": log["summary"]["steps_executed"]})
+    _save_prov(out, prov)
+    LOG.info("clean stage done dir=%s elapsed_s=%.3f", out, time.perf_counter() - started)
+    return log
+
+
+def do_stats(
+    run_dir: str | Path,
+    *,
+    target: str | None = None,
+    group: str | None = None,
+    alpha: float = 0.05,
+) -> dict[str, Any]:
+    out = _ensure_dir(run_dir)
+    prov = _read_provenance_or_error(out)
+    started = time.perf_counter()
+    frame, analysis_path, input_sha = _analysis_frame(out, prov)
+    target, group = _auto_stats_choices(out, frame, target, group)
+    source = {
+        "input_sha256": input_sha,
+        "analysis_path": analysis_path,
+        "analysis_sha256": sha256_file(analysis_path),
+    }
+    stats = stats_file(
+        frame,
+        dataset_id=str(prov.get("dataset_id") or out.name),
+        out_dir=str(out),
+        target=target,
+        group=group,
+        alpha=alpha,
+        source=source,
+    )
+    prov.setdefault("parameters", {}).update({"target": target, "group": group, "alpha": alpha})
+    prov.setdefault("commands", []).append({"command": " ".join(sys.argv), "at": now_iso(), "trace_id": get_trace_id()})
+    _stage(prov, "stats", extra={"target": target, "group": group, "alpha": alpha})
+    _save_prov(out, prov)
+    LOG.info("stats stage done dir=%s elapsed_s=%.3f target=%s group=%s", out, time.perf_counter() - started, target, group)
+    return stats
+
+
+def do_figures(
+    run_dir: str | Path,
+    *,
+    target: str | None = None,
+    group: str | None = None,
+) -> dict[str, Any]:
+    out = _ensure_dir(run_dir)
+    prov = _read_provenance_or_error(out)
+    started = time.perf_counter()
+    frame, analysis_path, input_sha = _analysis_frame(out, prov)
+    params = prov.get("parameters") or {}
+    target = target if target is not None else params.get("target")
+    group = group if group is not None else params.get("group")
+    registry = make_figures(
+        frame,
+        dataset_id=str(prov.get("dataset_id") or out.name),
+        out_dir=out,
+        target=target,
+        group=group,
+        source_sha256=sha256_file(analysis_path),
+    )
+    prov.setdefault("parameters", {}).update({"figures_target": target, "figures_group": group})
+    prov.setdefault("commands", []).append({"command": " ".join(sys.argv), "at": now_iso(), "trace_id": get_trace_id()})
+    _stage(prov, "figures", extra={"count": len(registry.get("figures", []))})
+    _save_prov(out, prov)
+    LOG.info("figures stage done dir=%s elapsed_s=%.3f count=%d", out, time.perf_counter() - started, len(registry.get("figures", [])))
+    return registry
+
+
+def do_report(
+    run_dir: str | Path,
+    *,
+    language: str = "zh",
+    title: str | None = None,
+    citation: str | None = None,
+    task_goal: str | None = None,
+    report_name: str = "report.md",
+) -> str:
+    out = _ensure_dir(run_dir)
+    prov = _read_provenance_or_error(out)
+    started = time.perf_counter()
+    citation = citation if citation is not None else prov.get("citation")
+    text = build_report(
+        out,
+        dataset_id=str(prov.get("dataset_id") or out.name),
+        language=language,
+        title=title,
+        citation=citation,
+        task_goal=task_goal,
+        report_name=report_name,
+    )
+    prov.setdefault("parameters", {}).update({"language": language, "report_name": report_name, "task_goal": task_goal})
+    prov.setdefault("commands", []).append({"command": " ".join(sys.argv), "at": now_iso(), "trace_id": get_trace_id()})
+    _stage(prov, "report", extra={"report": report_name, "chars": len(text)})
+    _save_prov(out, prov)
+    LOG.info("report stage done dir=%s elapsed_s=%.3f chars=%d", out, time.perf_counter() - started, len(text))
+    return text
+
+
+def do_qa(run_dir: str | Path, *, report_path: str | Path | None = None, strict: bool = False) -> dict[str, Any]:
+    out = _ensure_dir(run_dir)
+    prov = _read_provenance_or_error(out)
+    started = time.perf_counter()
+    qa = write_qa(out, report_path=report_path, strict=strict)
+    prov.setdefault("commands", []).append({"command": " ".join(sys.argv), "at": now_iso(), "trace_id": get_trace_id()})
+    _stage(prov, "qa", extra={"passed": qa.get("passed"), "summary": qa.get("summary")})
+    _save_prov(out, prov)
+    LOG.info("qa stage done dir=%s elapsed_s=%.3f passed=%s counts=%s", out, time.perf_counter() - started, qa.get("passed"), qa.get("summary"))
+    return qa
+
+
+def _artifact_evidence(run_dir: Path) -> dict[str, dict[str, Any]]:
+    roles = {
+        "profile.md": "human-readable data profile",
+        "profile.json": "machine-readable data profile",
+        "cleaning_log.json": "cleaning rules and step-by-step changes",
+        "cleaned.csv": "cleaned analysis table",
+        "stats.json": "descriptive statistics, tests and correlations",
+        "correlation_pearson.csv": "Pearson correlation matrix",
+        "correlation_spearman.csv": "Spearman correlation matrix",
+        "figures.json": "figure registry",
+        "report.md": "report",
+        "qa_report.json": "report quality checks",
+        "provenance.json": "commands, versions, input/output hashes",
+        "result.json": "machine-readable result envelope",
+    }
+    artifacts: dict[str, dict[str, Any]] = {}
+    for name, role in roles.items():
+        path = run_dir / name
+        if path.exists():
+            artifacts[name] = {"path": name, "role": role, "sha256": sha256_file(path), "bytes": path.stat().st_size}
+    fig_registry_path = run_dir / "figures.json"
+    if fig_registry_path.exists():
+        try:
+            registry = read_json(fig_registry_path)
+            for item in registry.get("figures", []):
+                rel = str(item.get("path") or "")
+                path = run_dir / rel
+                if rel and path.exists():
+                    artifacts[rel] = {"path": rel, "role": f"figure ({item.get('type')})", "sha256": sha256_file(path), "bytes": path.stat().st_size}
+        except Exception as exc:  # noqa: BLE001
+            LOG.warning("could not register figure artifacts: %s", exc)
+    return artifacts
+
+
+def do_assemble(
+    run_dir: str | Path,
+    *,
+    status: str | None = None,
+    note: str | None = None,
+    case_id: str | None = None,
+    result_name: str = "result.json",
+) -> dict[str, Any]:
+    """Assemble result.json from the evidence artifacts."""
+
+    out = _ensure_dir(run_dir)
+    prov = _read_provenance_or_error(out)
+    profile = read_json(out / "profile.json") if (out / "profile.json").exists() else None
+    stats = read_json(out / "stats.json") if (out / "stats.json").exists() else None
+    cleaning = read_json(out / "cleaning_log.json") if (out / "cleaning_log.json").exists() else None
+    qa = read_json(out / "qa_report.json") if (out / "qa_report.json").exists() else None
+    report_path = out / "report.md"
+    has_report = report_path.exists()
+    if status is None:
+        if profile and stats and has_report and qa and qa.get("passed"):
+            status = "success"
+        elif profile:
+            status = "partial"
+        else:
+            status = "failed"
+    if status not in {"success", "partial", "failed"}:
+        raise ValueError("status must be success, partial or failed")
+    if status == "success" and qa and not qa.get("passed"):
+        LOG.warning("requested status=success but QA did not pass; downgrading to partial")
+        status = "partial"
+        note = (note or "") + " QA contains blocking issues."
+
+    source: dict[str, Any] = {"input": dict(prov.get("input") or {})}
+    if prov.get("citation"):
+        source["citation"] = prov.get("citation")
+    params = prov.get("parameters") or {}
+    input_info = prov.get("input") or {}
+    n_rows = (profile or {}).get("dataset", {}).get("n_rows", input_info.get("n_rows"))
+    n_columns = (profile or {}).get("dataset", {}).get("n_columns", input_info.get("n_columns"))
+    headline: dict[str, Any] = {}
+    if profile:
+        headline["missing_cells"] = int(sum(c.get("missing", 0) for c in profile.get("columns", [])))
+        headline["duplicate_rows"] = profile.get("duplicates", {}).get("duplicate_rows", 0)
+        headline["numeric_columns"] = int(profile.get("column_kind_counts", {}).get("numeric", 0))
+    if cleaning:
+        headline["cleaning_steps"] = cleaning.get("summary", {}).get("steps_executed", 0)
+        headline["rows_removed_by_cleaning"] = cleaning.get("summary", {}).get("rows_removed", 0)
+    if stats:
+        tests = [t for t in stats.get("group_tests", []) if not t.get("skipped")]
+        headline["group_tests_performed"] = len(tests)
+        headline["significant_after_fdr"] = [
+            {"column": t.get("column"), "group": t.get("group_column"), "test": t.get("test"), "p_fdr": t.get("p_value_fdr"), "effect_size": t.get("effect_size")}
+            for t in tests if t.get("significant_after_fdr")
+        ]
+        headline["top_correlations"] = (stats.get("correlations", {}).get("top_pairs") or [])[:5]
+        headline["target"] = (stats.get("parameters") or {}).get("target")
+        headline["group"] = (stats.get("parameters") or {}).get("group")
+        if stats.get("correlations", {}).get("target_correlations"):
+            headline["top_target_correlations"] = stats["correlations"]["target_correlations"][:5]
+
+    change_records = []
+    if cleaning:
+        for step in cleaning.get("steps", []):
+            change_records.append(
+                {
+                    "step": step.get("step"),
+                    "op": step.get("op"),
+                    "params": step.get("params"),
+                    "rows_before": step.get("rows_before"),
+                    "rows_after": step.get("rows_after"),
+                    "cells_changed": step.get("cells_changed"),
+                    "columns_affected": step.get("columns_affected", []),
+                    "detail": step.get("detail", {}),
+                }
+            )
+
+    exceptions: list[str] = []
+    if cleaning and cleaning.get("summary", {}).get("steps_executed", 0) == 0:
+        exceptions.append("No cleaning rules were applied; cleaned.csv is a copy of the input.")
+    if status == "partial":
+        exceptions.append(note or "Generic EDA artifacts produced; task-specific analysis/interpretation has not been verified.")
+    if qa and not qa.get("passed"):
+        exceptions.extend(qa.get("failed", []))
+    if status == "failed":
+        exceptions.append(note or "Analysis failed before a complete result was produced.")
+
+    assumptions = list((stats or {}).get("assumptions", []))
+    warnings = list((stats or {}).get("warnings", [])) + list((profile or {}).get("warnings", []))
+    uncertainty = {
+        "level": "exploratory",
+        "assumptions": assumptions,
+        "warnings": warnings,
+        "note": "Group tests and correlations are exploratory; no causal claim is made. Task-specific uncertainty must be added by the Agent.",
+    }
+
+    # Record the assemble stage before hashing evidence so result.json points
+    # at the final provenance file (not a pre-assemble snapshot).
+    _stage(prov, "assemble", extra={"status": status, "result": result_name})
+    _save_prov(out, prov)
+    artifacts = _artifact_evidence(out)
+    # Result file is not hashed inside itself; drop it from the evidence map.
+    artifacts.pop(result_name, None)
+    evidence = {
+        "artifacts": artifacts,
+        "provenance": "provenance.json",
+        "cleaning_log": "cleaning_log.json" if cleaning else None,
+        "report": "report.md" if has_report else None,
+        "qa_report": "qa_report.json" if qa else None,
+    }
+    extensions: dict[str, Any] = {
+        "experience_hints": [
+            {"record_id": h.get("record_id"), "tier": h.get("tier"), "text": h.get("text"), "disclaimer": h.get("disclaimer")}
+            for h in (profile or {}).get("experience_hints", [])
+        ],
+        "hypothesis_evaluator": "not_run_by_pipeline",
+        "trajectory_compressor": "not_run_by_pipeline",
+        "note": "These extensions are optional planning aids; they are not evidence about the data.",
+    }
+    result: dict[str, Any] = {
+        "schema_version": "1.0",
+        "case_id": case_id or str(prov.get("dataset_id") or out.name),
+        "generated_at": now_iso(),
+        "status": status,
+        "source": source,
+        "summary": {
+            "n_rows": n_rows,
+            "n_columns": n_columns,
+            "language": params.get("language", "zh"),
+            "report": "report.md" if has_report else None,
+            "qa_passed": bool(qa.get("passed")) if qa else False,
+            "note": note,
+        },
+        "results": {
+            "analysis_type": "exploratory_data_analysis",
+            "parameters": {"target": params.get("target"), "group": params.get("group"), "alpha": params.get("alpha")},
+            "headline": headline,
+            "statistics_ref": "stats.json" if stats else None,
+            "report_ref": "report.md" if has_report else None,
+        },
+        "evidence": evidence,
+        "uncertainty": uncertainty,
+        "exceptions": exceptions,
+        "change_records": change_records,
+        "qa": {"passed": bool(qa.get("passed")) if qa else False, "summary": (qa or {}).get("summary"), "warnings": (qa or {}).get("warnings", []), "failed": (qa or {}).get("failed", [])},
+        "extensions": extensions,
+        "trace_id": prov.get("trace_id"),
+    }
+    write_json(out / result_name, result)
+    LOG.info("assembled result dir=%s status=%s rows=%s cols=%s", out, status, n_rows, n_columns)
+    return result
+
+
+# ---------------------------------------------------------------------------
+# argparse
+
+
+def _common_parser() -> argparse.ArgumentParser:
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--log-dir", default=os.environ.get("QIDI_LOG_DIR", "logs"), help="directory for daily log files (default: logs)")
+    common.add_argument("--log-level", default=os.environ.get("QIDI_LOG_LEVEL", "INFO"), help="DEBUG/INFO/WARNING/ERROR")
+    common.add_argument("--trace-id", default=os.environ.get("QIDI_TRACE_ID") or None, help="trace id shared by this run")
+    return common
+
+
+def build_parser() -> argparse.ArgumentParser:
+    common = _common_parser()
+    parser = argparse.ArgumentParser(prog="analyze.py", description="QidiWork Research Analysis Skill CLI")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p = sub.add_parser("profile", parents=[common], help="profile input data and write profile.json/md")
+    p.add_argument("--id", required=True, help="dataset id")
+    p.add_argument("--input", required=True, help="input CSV/TSV/JSON/SQLite/Excel path")
+    p.add_argument("--out", required=True, help="run directory")
+    p.add_argument("--table", default=None, help="SQLite table name (required when DB has multiple tables)")
+    p.add_argument("--sql", default=None, help="optional SQL query for SQLite input")
+    p.add_argument("--citation", default=None, help="dataset citation included in report")
+
+    p = sub.add_parser("clean", parents=[common], help="apply rule-driven cleaning")
+    p.add_argument("--run-dir", required=True)
+    p.add_argument("--config", default=None, help="JSON cleaning config path; omit for zero cleaning steps")
+
+    p = sub.add_parser("stats", parents=[common], help="descriptive stats, group tests and correlations")
+    p.add_argument("--run-dir", required=True)
+    p.add_argument("--target", default=None)
+    p.add_argument("--group", default=None)
+    p.add_argument("--alpha", type=float, default=0.05)
+
+    p = sub.add_parser("figures", parents=[common], help="generate EDA figures")
+    p.add_argument("--run-dir", required=True)
+    p.add_argument("--target", default=None)
+    p.add_argument("--group", default=None)
+
+    p = sub.add_parser("report", parents=[common], help="build report.md draft from artifacts")
+    p.add_argument("--run-dir", required=True)
+    p.add_argument("--language", choices=["zh", "en"], default="zh")
+    p.add_argument("--title", default=None)
+    p.add_argument("--citation", default=None)
+    p.add_argument("--task-goal", default=None)
+    p.add_argument("--report-name", default="report.md")
+
+    p = sub.add_parser("qa", parents=[common], help="run report quality checks")
+    p.add_argument("--run-dir", required=True)
+    p.add_argument("--report", default=None, help="report path (default: <run-dir>/report.md)")
+    p.add_argument("--strict", action="store_true", help="treat warnings as failures")
+
+    p = sub.add_parser("assemble", parents=[common], help="assemble result.json")
+    p.add_argument("--run-dir", required=True)
+    p.add_argument("--status", choices=["success", "partial", "failed"], default=None)
+    p.add_argument("--note", default=None)
+    p.add_argument("--case-id", default=None)
+
+    p = sub.add_parser("pipeline", parents=[common], help="run profile→clean→stats→figures→report→qa→result")
+    p.add_argument("--id", required=True)
+    p.add_argument("--input", required=True)
+    p.add_argument("--out", required=True)
+    p.add_argument("--table", default=None)
+    p.add_argument("--sql", default=None)
+    p.add_argument("--target", default=None)
+    p.add_argument("--group", default=None)
+    p.add_argument("--alpha", type=float, default=0.05)
+    p.add_argument("--clean-config", default=None)
+    p.add_argument("--language", choices=["zh", "en"], default="zh")
+    p.add_argument("--title", default=None)
+    p.add_argument("--citation", default=None)
+    p.add_argument("--task-goal", default=None)
+    p.add_argument("--strict", action="store_true")
+    p.add_argument("--status", choices=["success", "partial", "failed"], default="partial", help="result status for the generic EDA pipeline (default: partial)")
+
+    p = sub.add_parser("hypotheses", parents=[common], help="score candidate hypotheses (optional planning aid)")
+    p.add_argument("--input", required=True, help="JSON list or {'hypotheses': [...]}")
+    p.add_argument("--out", required=True, help="output JSON path")
+
+    p = sub.add_parser("compress-trace", parents=[common], help="compress an OTLP-like trajectory JSON (optional tool)")
+    p.add_argument("--input", required=True, help="OTLP JSON mapping or list of points")
+    p.add_argument("--out", required=True, help="output JSON path")
+    p.add_argument("--threshold", type=float, default=None)
+    p.add_argument("--max-ratio", type=float, default=None)
+
+    return parser
+
+
+# ---------------------------------------------------------------------------
+# command handlers
+
+
+def _args_dict(args: argparse.Namespace) -> dict[str, Any]:
+    return {k: v for k, v in vars(args).items() if k not in {"command", "log_dir", "log_level", "trace_id"}}
+
+
+def cmd_profile(args: argparse.Namespace) -> int:
+    do_profile(args.out, dataset_id=args.id, input_path=args.input, table=args.table, sql=args.sql, citation=args.citation)
+    return 0
+
+
+def cmd_clean(args: argparse.Namespace) -> int:
+    do_clean(args.run_dir, config_path=args.config)
+    return 0
+
+
+def cmd_stats(args: argparse.Namespace) -> int:
+    do_stats(args.run_dir, target=args.target, group=args.group, alpha=args.alpha)
+    return 0
+
+
+def cmd_figures(args: argparse.Namespace) -> int:
+    do_figures(args.run_dir, target=args.target, group=args.group)
+    return 0
+
+
+def cmd_report(args: argparse.Namespace) -> int:
+    do_report(args.run_dir, language=args.language, title=args.title, citation=args.citation, task_goal=args.task_goal, report_name=args.report_name)
+    return 0
+
+
+def cmd_qa(args: argparse.Namespace) -> int:
+    qa = do_qa(args.run_dir, report_path=args.report, strict=args.strict)
+    return 0 if qa.get("passed") else 2
+
+
+def cmd_assemble(args: argparse.Namespace) -> int:
+    do_assemble(args.run_dir, status=args.status, note=args.note, case_id=args.case_id)
+    return 0
+
+
+def cmd_pipeline(args: argparse.Namespace) -> int:
+    started = time.perf_counter()
+    out = Path(args.out)
+    LOG.info("pipeline start id=%s input=%s out=%s", args.id, args.input, out)
+    do_profile(out, dataset_id=args.id, input_path=args.input, table=args.table, sql=args.sql, citation=args.citation, trace_id=args.trace_id)
+    if args.clean_config:
+        do_clean(out, config_path=args.clean_config)
+    else:
+        # Still record an explicit zero-step cleaning log and a cleaned copy.
+        do_clean(out, config_path=None)
+    do_stats(out, target=args.target, group=args.group, alpha=args.alpha)
+    do_figures(out)
+    do_report(out, language=args.language, title=args.title, citation=args.citation, task_goal=args.task_goal)
+    qa = do_qa(out, strict=args.strict)
+    result = do_assemble(out, status=args.status, note="Generic EDA pipeline output; task-specific analysis is still required.")
+    LOG.info(
+        "pipeline done id=%s elapsed_s=%.3f qa_passed=%s result_status=%s",
+        args.id,
+        time.perf_counter() - started,
+        qa.get("passed"),
+        result.get("status"),
+    )
+    return 0 if qa.get("passed") else 2
+
+
+def cmd_hypotheses(args: argparse.Namespace) -> int:
+    from hypothesis_evaluator import HypothesisEvaluator
+
+    payload = read_json(args.input)
+    hypotheses = payload.get("hypotheses", []) if isinstance(payload, dict) else payload
+    if not isinstance(hypotheses, list):
+        raise ValueError("hypotheses input must be a list or {'hypotheses': [...]}")
+    evaluator = HypothesisEvaluator()
+    ranked = evaluator.evaluate_batch(hypotheses)
+    results = []
+    for hypothesis, score in ranked:
+        item = dict(hypothesis)
+        item["_score"] = score.to_dict()
+        results.append(item)
+    write_json(args.out, {"schema_version": "1.0", "generated_at": now_iso(), "scale": "1-10 per dimension; total 3-30", "candidates": results, "note": "Heuristic decision aid; not empirical evidence."})
+    LOG.info("hypotheses scored n=%d out=%s", len(results), args.out)
+    return 0
+
+
+def cmd_compress_trace(args: argparse.Namespace) -> int:
+    from trajectory_compressor import TrajectoryCompressor
+
+    payload = read_json(args.input)
+    compressor = TrajectoryCompressor(
+        **{k: v for k, v in {"turning_threshold": args.threshold, "max_ratio": args.max_ratio}.items() if v is not None}
+    )
+    result = compressor.compress(payload)
+    out = {"schema_version": "1.0", "generated_at": now_iso(), "input": args.input, "result": result.to_dict()}
+    write_json(args.out, out)
+    LOG.info("trajectory compressed input=%s out=%s original=%d compressed=%d", args.input, args.out, result.original_points, result.compressed_points)
+    return 0
+
+
+HANDLERS = {
+    "profile": cmd_profile,
+    "clean": cmd_clean,
+    "stats": cmd_stats,
+    "figures": cmd_figures,
+    "report": cmd_report,
+    "qa": cmd_qa,
+    "assemble": cmd_assemble,
+    "pipeline": cmd_pipeline,
+    "hypotheses": cmd_hypotheses,
+    "compress-trace": cmd_compress_trace,
+}
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    trace_id = args.trace_id or new_trace_id()
+    os.environ["QIDI_TRACE_ID"] = trace_id
+    logger = configure_logging(args.log_dir, level=args.log_level, trace_id=trace_id)
+    log_environment(logger, version=VERSION, args=sys.argv[1:])
+    handler = HANDLERS[args.command]
+    try:
+        return int(handler(args))
+    except Exception as exc:  # noqa: BLE001 - top-level error boundary logs and exits non-zero
+        logger.exception(
+            "command failed command=%s inputs=%s error_type=%s error=%s",
+            args.command,
+            json.dumps(_args_dict(args), ensure_ascii=False)[:1000],
+            type(exc).__name__,
+            exc,
+        )
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

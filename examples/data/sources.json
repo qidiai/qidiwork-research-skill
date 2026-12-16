@@ -1,0 +1,48 @@
+{
+  "schema_version": "1.0",
+  "built_at": "2026-12-16T23:35:26+08:00",
+  "note": "Public UCI data copies for local validation only; not the official Bohrium fixed cases.",
+  "concrete": {
+    "name": "concrete",
+    "raw_url": "https://archive.ics.uci.edu/ml/machine-learning-databases/concrete/compressive/Concrete_Data.xls",
+    "raw_sha256": "710076c66b9ca3f8050e7942f3dcbdbe04013534daeb0077ffd3079a52d8e0c4",
+    "n_rows": 1030,
+    "n_columns": 9,
+    "csv_sha256": "600c3dfc5a3259dad9b08cb88acfd08e8ccf31c4ae5257c0243f42483d59afcb",
+    "sqlite_sha256": "426d3c9193cd2335507e3f95fa6525619ee5ee54ae291f72d8f32b997c2aadd7",
+    "target_hint": "compressive_strength"
+  },
+  "iris": {
+    "name": "iris",
+    "raw_url": "https://archive.ics.uci.edu/ml/machine-learning-databases/iris/bezdekIris.data",
+    "raw_sha256": "0fed2a99db77ec533a62dc66894d3ec6df3b58b6a8f3cf4a6b47e4086b7f97dc",
+    "n_rows": 150,
+    "n_columns": 5,
+    "csv_sha256": "2796a20d2962fb6c1e0ef3a73ca85b2e35aa23a9dce08a8a189f6946a96684da",
+    "sqlite_sha256": "d3bd9431142091fc0b9a428173dd2703fc2784c6cc84fa2594d9dfc19ac223d4",
+    "target_hint": "species",
+    "variant": "UCI bezdekIris.data (corrected variant)"
+  },
+  "wine": {
+    "name": "wine",
+    "raw_url": "https://archive.ics.uci.edu/ml/machine-learning-databases/wine/wine.data",
+    "raw_sha256": "6be6b1203f3d51df0b553a70e57b8a723cd405683958204f96d23d7cd6aea659",
+    "n_rows": 178,
+    "n_columns": 14,
+    "csv_sha256": "5f18aca93ada5161f636541a1dbfd4db2785fb350e67bb05d1c93bea23e7916d",
+    "sqlite_sha256": "ca54aa5c6c96c486c6126dd779a0e255e7834da89fb9abd253a67593644cf540",
+    "target_hint": "wine_class"
+  },
+  "messy_demo": {
+    "name": "messy_demo",
+    "raw_url": null,
+    "raw_sha256": null,
+    "n_rows": 26,
+    "n_columns": 4,
+    "csv_sha256": "85d24e2005adf17c1e6f09dd8429b83986d861bd204d678444a0910fd3c9c151",
+    "sqlite_sha256": "848e96824376946c19c54d68bca1def77aa77a32bb2f9f104a3e1227a6741fdc",
+    "note": "Synthetic messy data for cleaning demos; not real research data.",
+    "target_hint": "value",
+    "group_hint": "group"
+  }
+}

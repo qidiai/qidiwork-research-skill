@@ -1,0 +1,15 @@
+{
+  "steps": [
+    {"op": "strip_whitespace", "columns": "*"},
+    {"op": "missing_tokens", "tokens": ["", "NA", "N/A", "NaN", "?", "missing"]},
+    {"op": "coerce_numeric", "columns": ["value"]},
+    {"op": "drop_duplicates", "subset": ["sample_id"], "keep": "first"},
+    {"op": "impute", "column": "value", "method": "median"},
+    {"op": "flag_outliers", "columns": ["value"], "method": "iqr", "k": 1.5},
+    {"op": "cap_outliers", "columns": ["value"], "method": "iqr", "k": 1.5}
+  ],
+  "notes": [
+    "Synthetic messy_demo: strip whitespace, mask ?, coerce value to numeric, drop duplicate sample_id rows, median-impute value, flag and cap IQR outliers.",
+    "Each rule is explicit and recorded in cleaning_log.json; no rule is applied silently."
+  ]
+}
