@@ -165,4 +165,4 @@ qidiwork_research_skill/
 - 目前不包含：真实官方案例的 `case.json` 适配、三组基线实验、公开仓库发布、任务特定的回归/分类/时间序列模板。这些在 `docs/KNOWN-ISSUES.md` 中列为 P0/P1。
 - `result.json` 的 `status` 默认策略：pipeline 明确传 `partial`；`assemble --status success` 仅在 QA passed 时生效，否则降级 partial。`report.md` 里标注“自动 EDA 草稿”，不冒充任务特定答案。
 - `qa_report.json` 的 `numeric_traceability` 是 warning 级；如果补充了自定义分析，需把相应脚本/结果登记进证据或在报告中引用，以便追溯。
-- 提交包：`dist/qidiwork-research-analysis-skill/` 由 `build_skill_package.py` 生成，当前 30 个文本文件、约 31 万 bytes（精确值见 `dist/skill_manifest.json`；限制 50 文件 / 单文件 500KB / 总 2MB）；`GITHUB_URL.txt` 已填 `<https://github.com/qidiai/qidiwork-research-skill>`。
+- 提交包：`dist/qidiwork-research-analysis-skill/` 由 `build_skill_package.py` 生成，当前 30 个文本文件、约 0.3 MB（精确值见 `dist/skill_manifest.json`；限制 50 文件 / 单文件 500KB / 总 2MB）；`GITHUB_URL.txt` 已填 `<https://github.com/qidiai/qidiwork-research-skill>`。
