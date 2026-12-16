@@ -6,7 +6,7 @@
 
 - **尚未在玻尔官方 DeepSeek Harness 与官方固定案例上实测**：当前全部验证都在本地 Python 3.12 + 自建 UCI 副本上进行。`/skills/weekly-skill` 的真实加载方式、`/input/case.json` 的实际结构、`/app/output/result.json` 的 `output_contract` 字段仍需拿到真实题目后适配。
 - **三组对照尚未跑**：白板 Agent、简单 Prompt、GitHub 同领域 Top SKILL 都未实测；SUBMISSION 不填任何相对增益数字。需要 Token Plan/API 与固定案例后再做公平对照（同模型、同工具、同预算、重复 3 次）。
-- **GitHub 公开仓库已建立**：<https://github.com/qidiai/qidiwork-research-skill>（`GITHUB_URL.txt` 已填）。发布后仍需以未登录浏览器复验可访问，并确认 GitHub Issues 可写；三组对照尚未实测。
+- **GitHub 公开仓库已建立**：<https://github.com/qidiai/qidiwork-research-skill>（`GITHUB_URL.txt` 已填）。未登录 GitHub API 已返回 200（`private=false`，`SKILL.md` 匿名可读）；本机直连 github.com 网页/raw 超时，仍需用户在有网浏览器匿名复验一次。GitHub Issues 可写；三组对照尚未实测。
 - **任务特定答案尚未自动完成**：`pipeline` 只产出通用 EDA 草稿并标 `partial`；task.md 中的具体业务问题、额外统计/建模、图表与结论需 Agent 按 `SKILL.md` 补充并显式改为 `success`。不能把草稿当成已完成。
 
 ## P1 — 科学/工程限制
