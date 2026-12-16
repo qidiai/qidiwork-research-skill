@@ -33,6 +33,8 @@ allowed-tools: Bash, Read, Write, Edit, Glob, Grep
 
 在仓库根目录（或含本文件的 Skill 目录）执行：
 
+> **路径提醒：** 玻尔平台通常把本 Skill 安装到 `/skills/weekly-skill`。若当前目录不是 Skill 根目录，把下文中的 `scripts/analyze.py` 换成 `/skills/weekly-skill/scripts/analyze.py`，把 `templates/...` 换成 `/skills/weekly-skill/templates/...`。工作目录用 `/app/work`，最终产物写到 `/app/output`。
+
 ```bash
 python scripts/analyze.py pipeline \
   --id <case_id> \
@@ -211,7 +213,7 @@ python scripts/analyze.py assemble --run-dir <run_dir> --status success
 
 1. 先读 `/input/case.json`；若其中有 `output_contract`（可能是字段列表、JSON Schema 或指向文件），逐项核对所有必填字段、类型、枚举、路径。
 2. 将本 Skill 的 `result.json` 作为基础；**保留我们的键，同时把 `output_contract` 要求的所有字段补齐**。如契约字段名不同，建立映射并在 `result.json` 顶层写入契约字段；不要删除已有证据键。
-3. 最终 `result.json` 写入平台要求的 `/app/output/result.json`（或任务指定路径）；工作产物可放 `/app/work`。任务若要求其他结果文件（CSV、图、报告等），一并写到正确位置并在 `result.json.evidence` 中登记。
+3. 最终 `result.json` 写入平台要求的 `/app/output/result.json`（或任务指定路径）；**最终实际结果和可编辑产物要放在 `/app/output` 下**。建议在 `/app/work/<case_id>` 完成运行后，把 `report.md`、`figures/`、`stats.json`、`cleaned.csv`、`cleaning_log.json`、`profile.json`、`provenance.json`、`qa_report.json` 与合并后的 `result.json` 复制到 `/app/output/`（保持报告中的相对图路径可解析），或在任务允许时直接 `--out /app/output`。任务若要求其他结果文件（CSV、图、报告等），一并写到正确位置并在 `result.json.evidence` 中登记。
 4. 提交前自检：`python -c "import json; d=json.load(open('/app/output/result.json')); print(d.get('case_id'), d.get('status'), sorted(d))"` 不替代契约验证；按契约逐项核对。
 5. 任务输入会提供 `task.md` 与 `case.json`；若实际文件结构与本节假设不同，以**实际文件**为准，并在报告中说明映射/差异。不要因猜错契约而编造字段。
 6. 平台资源约束（如 50 个文本文件、单文件 500KB、总 2MB、无二进制文档）以题面为准；本 Skill 的仓库 README/测试/示例不进入提交包，提交包只包含 `SKILL.md` + `scripts/` + `references/` + `templates/`。以实际 `build_skill_package.py` manifest 为准。不要提交 PDF/Word/PPT/二进制文件作为 Skill 文件。
