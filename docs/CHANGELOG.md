@@ -2,6 +2,12 @@
 
 按时间倒序记录。格式：日期 / 变更 / 原因 / 验证。
 
+## 2026-12-17 — 公开 GitHub 发布
+
+- 创建公开仓库 `qidiai/qidiwork-research-skill`（<https://github.com/qidiai/qidiwork-research-skill>），`GITHUB_URL.txt` 已填该 URL；README/SUBMISSION/KNOWN-ISSUES/DESIGN 同步发布状态。
+- 上传仓库文件（52 个源文件/文档/测试/示例数据；不含 dist、logs、examples/runs、缓存）；首个功能 commit `b2ef4bd...`；`private=false`，未登录 GitHub API 读取 `SKILL.md`/`GITHUB_URL.txt`/`SUBMISSION.md` 均 200。
+- 说明：本机直连 github.com 网页/raw.githubusercontent.com 偶发连接重置/超时；建议用户在浏览器匿名打开仓库复验。待办：三组基线实测、官方固定案例适配、每次迭代后 `build_skill_package.py` 校验并更新。
+
 ## 2026-12-16 — v0.1.0 实现与本地验证
 
 ### 新增（实现）
