@@ -5,7 +5,7 @@
 ## P0 — 影响正式提交/结论
 
 - **尚未在玻尔官方 DeepSeek Harness 与官方固定案例上实测**：当前全部验证都在本地 Python 3.12 + 自建 UCI 副本上进行。`/skills/weekly-skill` 的真实加载方式、`/input/case.json` 的实际结构、`/app/output/result.json` 的 `output_contract` 字段仍需拿到真实题目后适配。
-- **三组对照尚未跑**：白板 Agent、简单 Prompt、GitHub 同领域 Top SKILL 都未实测；SUBMISSION 不填任何相对增益数字。需要 Token Plan/API 与固定案例后再做公平对照（同模型、同工具、同预算、重复 3 次）。
+- **三组对照尚未跑**：白板 Agent、简单 Prompt、GitHub 同领域 Top SKILL 都未实测；SUBMISSION 不填任何相对增益数字。Token Plan 已于 2026-12-17 收到；仍需配置模型网关并获取官方固定案例后，再做公平对照（同模型、同工具、同预算、重复 3 次）。
 - **GitHub 公开仓库已建立**：<https://github.com/qidiai/qidiwork-research-skill>（`GITHUB_URL.txt` 已填）。未登录 GitHub API 已返回 200（`private=false`，`SKILL.md` 匿名可读）；本机直连 github.com 网页/raw 超时，仍需用户在有网浏览器匿名复验一次。GitHub Issues 可写；三组对照尚未实测。
 - **任务特定答案尚未自动完成**：`pipeline` 只产出通用 EDA 草稿并标 `partial`；task.md 中的具体业务问题、额外统计/建模、图表与结论需 Agent 按 `SKILL.md` 补充并显式改为 `success`。不能把草稿当成已完成。
 
@@ -35,7 +35,7 @@
 
 ## 待办（优先级）
 
-1. **P0**：等用户提供 Token Plan / Playground 登录后，拉取真实 `case.json` 与固定案例，适配 `output_contract` 并跑通平台路径。
+1. **P0**：Token Plan 已收到；下一步配置模型网关、完成 Playground 登录（如需自动评分入口）、拉取真实 `case.json` 与固定案例，适配 `output_contract` 并跑通平台路径。
 2. **P0**：设计并跑三组基线（白板/简单 Prompt/Top SKILL）；把真实数字填入 SUBMISSION 与 README，未测不得写增益。
 3. **P0**：已发布 GitHub 仓库；待匿名访问复验与完整发布检查；每次改动后用 `scripts/build_skill_package.py` 重新校验资源限制并更新远端。
 4. **P1**：补任务特定分析模板（回归/分类/时间序列）或明确交给 Agent；补效果对照的固定脚本与记录。
