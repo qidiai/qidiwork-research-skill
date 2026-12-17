@@ -4,6 +4,7 @@
 
 ## 2026-12-17 — 公开 GitHub 发布
 
+- **Token Plan 到账**：用户于 12-17 确认收到官方 999 元 Token Plan；SUBMISSION/KNOWN-ISSUES 同步“待配置网关与固定案例后跑三组对照”，仍未填写任何基线数字。
 - **反馈激励措辞更正**：此前 `SUBMISSION.md` 与群提交草稿写了“按群规则有效反馈有光子奖励（10,000/30,000）”并附作者学术码。核对后：11-12 交流有此口径，但 12-17 群公告未确认，且明确本群不处理光子相关事项、14:12 管理员说光子当天暂不发放；不应写成现行群规则承诺。已从 `SUBMISSION.md` 删除奖励承诺与预填学术码，群消息草稿同步改为只邀请反馈（激励以官方最新口径为准）；消息未发出，无公开错误版本需要撤回。验证：`rg 光子` 仅保留口径说明与 KNOWN-ISSUES 风险条目。
 - 创建公开仓库 `qidiai/qidiwork-research-skill`（<https://github.com/qidiai/qidiwork-research-skill>），`GITHUB_URL.txt` 已填该 URL；README/SUBMISSION/KNOWN-ISSUES/DESIGN 同步发布状态。
 - 上传仓库文件（52 个源文件/文档/测试/示例数据；不含 dist、logs、examples/runs、缓存）；首个功能 commit `b2ef4bd...`；`private=false`，未登录 GitHub API 读取 `SKILL.md`/`GITHUB_URL.txt`/`SUBMISSION.md` 均 200。
