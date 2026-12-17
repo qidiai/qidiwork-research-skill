@@ -18,6 +18,7 @@
 - **轨迹压缩不在主流程关键路径**：作为多轮调参/多次尝试的可选工具；当前无真实长轨迹 benchmark。`points_from_otlp` 对缺失评价分的 span 设 `score=None`，不会用时长短代替。
 - **`target==group` 场景**：如 wine_class 这类整数编码类别被用作 group 时，不报告 label-code 与特征的 target 相关（避免把类别编码当连续结果）；`top_pairs` 仍可能包含该编码列的相关，需要识别。
 - **报告数字追溯是 warning 级启发式**：派生数字（如整体缺失率需要 `profile.missing.rate`）、舍入、外部引用或方法学常数可能导致未匹配。当前白名单了 α=0.05、1.5×IQR、n<30、100/1000 等常数，并归一化千分位/时间/版本/SHA 标签；仍需人工看 `unmatched_sample`。
+- **反馈光子激励口径未确认**：11-12 交流提到有效反馈 10,000 / 高质量 30,000 光子，但 12-17 群公告没有确认该激励，且说明本群不处理光子相关事项；`SUBMISSION.md` 不承诺奖励、不预填作者学术码，以群主/官方最新口径为准。
 - **QA 通过 ≠ 科学正确**：Rail 只检查结构/证据/可追溯性；不能发现模型误判、因果错写或统计方法误用。
 - **输入格式**：CSV/TSV/JSON/JSONL/SQLite 已验证；Excel 依赖 openpyxl/xlrd（builder），未列入验收。SQLite 多表必须 `--table`；JOIN 需自己写 SQL/导出 CSV。v0.1 不做自动建模/回归/分类/时间序列。
 - **默认零清洗**：`pipeline` 不清洗任何数据；`cleaned.csv` 是输入副本（可能带 UTF-8 BOM）。去重/异常/缺失处理必须显式配置；`concrete_dedup_sensitivity.json` 仅是敏感性示例，不是官方要求。
