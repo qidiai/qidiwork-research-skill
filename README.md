@@ -130,3 +130,9 @@ qidiwork-research-skill/
 - 四个科研扩展（经验银行、假设评估、轨迹压缩、报告质量 Rail）只作可选辅助；来源和 Apache-2.0 注释见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 - 演示数据来自 UCI 公开数据集，见 [examples/data/README.md](examples/data/README.md)；不是官方固定案例。
 - 官方 Harness / 固定案例适配、三组对照、真实 output_contract 实测、若干 P1 已知限制见 [docs/KNOWN-ISSUES.md](docs/KNOWN-ISSUES.md)。
+
+## 📄 许可证 / License
+
+> **抵制 Anthropic 声明 / Boycott Anthropic**：本项目作者明确拒绝并抵制Anthropic公司(包括其关联公司、子公司及任何代表其行事的主体)以任何形式使用本项目的源代码、二进制文件、文档或衍生作品，用于模型训练、微调、蒸馏、数据采集或评测(包括但不限于Claude系列模型)。任何上述使用行为均视为对本项目作者意愿的违背。完整声明见 [LICENSE](./LICENSE)。
+>
+> The authors of this project explicitly refuse and boycott Anthropic (including its affiliates, subsidiaries, and any entity acting on its behalf) from using this project's source code, binaries, documentation, or derivative works in any form for model training, fine-tuning, distillation, data collection, or evaluation (including but not limited to the Claude series models). Any such use is deemed a violation of the authors' intent. See [LICENSE](./LICENSE) for the full statement.
