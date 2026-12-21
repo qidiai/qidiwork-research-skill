@@ -7,6 +7,7 @@
 | 检查 ID | 可接受的标题关键词（中/英） |
 |---|---|
 | `summary` | 摘要、结论摘要、执行摘要、Abstract、Executive Summary、Summary |
+| `task_answers` | 任务回答、任务问题回答、问题回答、Task answers、Task-specific answers |
 | `methods` | 数据与方法、数据和方法、方法、Data and Methods、Methods、Methodology |
 | `data_quality` | 数据质量、质量、Data Quality |
 | `results` | 结果、分析结果、Results、Findings |
@@ -25,12 +26,18 @@
 - 不用“本报告将分析…”这类空话开头。
 - 每条结论有对应数值（样本量、效应量、p 值/区间、比例）；不要只写“显著提高”。
 
+### 任务回答
+
+- 逐项回答 `task.md` 的具体问题：问题 → 结论 → 对应数值/证据位置 → 限制。
+- 不能保留「任务回答草稿」模板段落，也不能只写“见结果”。
+- 完成时同步删掉状态行「自动 EDA 草稿」与不确定性章节的「通用 EDA 草稿」等草稿标记；否则 `assemble --status success` 的严格 QA 不会放行。
+
 ### 数据与方法
 
 - 数据来源、文件/表、SHA-256、行×列、字段单位。
 - 任务目标与主/次分析；target、group 如何确定；α 水平。
 - 清洗步骤与顺序；缺失/异常处理；样本量变化。
-- 统计方法名称与假设；多重比较校正方式（本 Skill 默认 BH-FDR）。
+- 统计方法名称与假设；多重比较校正方式（本 Skill 默认 BH-FDR）；Shapiro-Wilk、Levene、95% CI 等实际计算结果。
 - 软件/版本、脚本路径、trace_id、命令（provenance）。
 
 ### 数据质量
@@ -62,7 +69,7 @@
 ### 不确定性
 
 - 置信区间或效应量的不确定性；探索性 vs 确证性；相关非因果；外推范围。
-- 自动 pipeline 草稿必须说明“任务特定解释尚待补充”；最终成功报告由 Agent 改完后再改状态。
+- 自动 pipeline 草稿只能保留 `partial`；最终成功报告由 Agent 完成任务回答并删除草稿标记后再 `assemble --status success`。
 
 ### 复现证据
 
@@ -76,13 +83,15 @@
 
 - `required_sections`：缺章节 → **fail**。
 - `placeholders`：`TODO`/`TBD`/`待补`/`待填`/`待确认`/占位/lorem ipsum → **fail**。
+- `content_substance`：摘要 / 任务回答 / 结果章节为空或不足 20 个有效字符 → **fail**。
+- `task_completion`：报告仍含草稿标记、任务回答仍是模板或内容过短 → **warn**；填好任务回答并清理草稿后 pass。
 - `figure_references`：引用的本地图片不存在 → **fail**；未登记/未被引用 → warn。
 - `evidence_files`：缺 `profile.json`/`stats.json`/`provenance.json` → **fail**；缺 `cleaning_log.json`/`figures.json` → warn。
-- `hash_consistency`：provenance/profile 输入哈希不一致、cleaned.csv 哈希不一致 → warn。
+- `hash_consistency`：provenance/profile/cleaning/stats 的输入哈希不一致、cleaned.csv 哈希不一致、`stats.dataset.analysis_sha256` 与当前 cleaned.csv 不一致、或 stats.shape 与 cleaned.csv 行列数不一致 → **fail**。重新执行 `clean` 后若未重跑 `stats`（以及后续 report/qa），旧统计会被阻断而不是继续放行。
 - `status_disclosure`：`result.json` 状态为 partial/failed 但报告未披露不确定性/限制 → **fail**（首次运行尚无 result 时 status=unknown，不触发）。
 - `numeric_traceability`：报告中数字与证据数值（按小数位容差、百分数可换算）匹配；不能匹配的记 warn，列出上下文。**派生数字、图表/模型外部数字或说明性阈值可能被列为未匹配，需要人工复核而非忽略**。
 
-`--strict` 把 warning 当 fail。推荐流程：先让 `qa` 正常通过（无 fail），再逐条检查 warning；如果 warning 是合理的派生数字，可以在报告中把它对应的计算写入证据/补充分析，或改写成可回溯表达（如引用 `profile.missing.rate`）。
+`--strict` 把 warning 直接转成 fail（check 状态、failed 列表与计数同步）；`assemble --status success` 会自动执行同样的严格检查。任何 warning 或 fail 都会让结果降级为 `partial` 并返回退出码 2。如果数字是合理的派生值，请把对应计算写入证据/补充分析，或改写成可回溯表达（如引用 `profile.missing.rate`）。
 
 ## 4. 报告数字的常见坑
 
@@ -99,8 +108,9 @@
 ## 5. 自检命令
 
 ```bash
-python scripts/analyze.py qa --run-dir <run_dir>
+python scripts/analyze.py qa --run-dir <run_dir> --strict
+python scripts/analyze.py assemble --run-dir <run_dir> --status success
 python -c "import json; q=json.load(open('<run_dir>/qa_report.json', encoding='utf-8')); print(q['passed'], q['summary']); print(q['failed']); print(q['warnings'][:5])"
 ```
 
-如果 `qa` 返回退出码 2：看 `failed` 列表并修报告/证据；不要通过改 `qa_report.json` 强行通过。
+如果 `qa --strict` 或 `assemble --status success` 返回退出码 2：看 `failed` 列表并修报告/证据；不要通过改 `qa_report.json` 强行通过。`assemble` 每次都会按当前报告重新跑 QA，旧 QA 报告或手动改 `result.json.status` 不会绕过。

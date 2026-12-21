@@ -14,7 +14,7 @@
 
 ## 3. 范围
 
-### 3.1 必做（v0.1）
+### 3.1 必做（v0.2）
 
 - 接收 CSV/TSV/JSON/SQLite（后续扩展 Excel）表格输入，记录来源与 SHA-256。
 - 自动剖析：行列数、字段类型、缺失、重复、常量列、唯一值、IQR 异常、数值描述统计、潜在分组/目标列。
@@ -42,11 +42,11 @@
 - 不在未检查任务要求的情况下硬编码输出答案。
 - 不以本 Skill 自动草稿代替研究者对研究设计、统计假设与领域含义的判断。
 - 不提交或输出任何 API Key、token、个人邮箱等敏感信息。
-- v0.1 不承诺跨模型一致的最优分析选择；假设评分器只做决策辅助。
+- 当前版本不承诺跨模型一致的最优分析选择；假设评分器只做决策辅助。
 
 ## 4. 输入约定
 
-运行时（玻尔官方 Skill 环境）需先读取以下文件（存在则用）：
+运行时（玻尔官方 Skill 环境）先由 `discover` 发现以下文件（存在则用）：
 
 | 路径 | 用途 |
 |---|---|
@@ -55,6 +55,8 @@
 | `/input/dataset.*` 或资源中提供的数据文件/SQLite | 原始数据；以 case.json 与实际文件为准 |
 | `/app/work` | 工作目录 |
 | `/app/output` | 最终产出；按原输出契约写入 `result.json` |
+
+自动发现顺序：显式 `--input` → `--input-dir` / `QIDI_INPUT_DIR` → `/input` → `./input`。`case.json` 的输入类路径引用优先；唯一候选自动选中；多候选且无引用时列出候选并报错，不静默猜测。`--id` 默认取 `case_id` 或数据文件名；`--out` 默认依次取 `/app/output`、`/app/work/<id>`、`./runs/<id>`。
 
 本地演示使用 `examples/data/` 中的公开 UCI 数据（Concrete、Iris、Wine），由 `examples/build_demo_data.py` 生成 CSV 与 SQLite 副本；数据来源见 `THIRD_PARTY_NOTICES.md`。
 
@@ -72,14 +74,16 @@
 - `result.json`：机器可读结果信封，包含至少
   - `case_id`, `status`（`success` / `partial` / `failed`）、`source`（数据来源与哈希）、`results`、`evidence`、`uncertainty`、`exceptions`、`change_records`、`qa`。
 
-提交到玻尔题目时，须把 `output_contract` 的全部必需字段合并进 `result.json`；本 Skill 的附加字段只做补充，不覆盖原契约字段。
+`report.md` 必须有「任务回答」章节；pipeline 默认 `partial`，只有填入真实任务回答并清除草稿标记、通过严格 QA（0 warning / 0 fail）后才允许 `success`。`assemble --status success` 会重新跑 QA；旧 QA、缺失 QA、修改后的报告都不会绕过。任何 warning/fail、报告仍处草稿或契约必填顶层字段缺失都会降级 `partial` 并返回退出码 2。
+
+提交到玻尔题目时，须把 `output_contract` 的全部必需字段合并进 `result.json`；本 Skill 的附加字段只做补充，不覆盖原契约字段。已有 `result.json` 中的契约必填顶层字段在重新 assemble 时保留。
 
 ## 6. 非功能要求
 
-- Python 3.10+；依赖见 `requirements.txt`。
+- Python 3.10+；运行依赖见 `requirements.txt`（numpy / pandas / scipy / matplotlib）；测试与演示构建依赖见 `requirements-dev.txt`（pytest / xlrd）。
 - 所有资源为 UTF-8 文本；供平台提交的 Skill 包不超过 50 个文本文件、单文件 ≤500 KB、总计 ≤2 MB。
 - 确定性：固定数据与配置时，统计数值与图由同版本库重复生成；随机操作不使用或固定种子。
-- 不联网（分析运行期间不下载数据）；数据下载只在 `examples/build_demo_data.py` 中显式执行。
+- 不联网（分析运行期间不下载数据）；数据下载只在 `examples/build_demo_data.py` 中显式执行。SQLite 连接只读并设置 `PRAGMA query_only=ON`，`--sql` 仅接受 `SELECT` / `WITH`。
 - 失败不得静默：缺文件、缺列、空表、类型转换失败等必须进入 `status` / `exceptions` / 日志。
 - 日志遵循 `docs/DESIGN.md` 的格式与保留期；默认日志写入运行目录旁的 `logs/`（或 `--log-dir`）。
 
@@ -88,11 +92,12 @@
 1. `python -m pytest tests -q` 全部通过。
 2. 在 Concrete、Iris、Wine（CSV 与 SQLite 各至少一种）上运行端到端 demo，得到剖析、清洗、统计、图、报告草稿与质量报告。
 3. 清洗日志能说明每一步改变了多少行/单元格；错误配置（缺列、非法 op）产生可定位错误而不是静默跳过。
-4. 统计结果给出样本量、检验名、统计量、p 值、效应量和探索性说明；分组少于 2 或方差为 0 等边界情况不崩溃且如实说明。
-5. 报告质量检查能发现缺失章节、占位符、缺失图表、明显未被证据支撑的数字，并把结果写入 JSON。
-6. 日志文件包含 trace_id、时间、级别、模块、函数、文件:行号；出错时可按 trace_id 还原过程。
-7. Skill 包大小与文件数满足上限；`SKILL.md` 有合法 frontmatter 且能指导 Agent 读取任务和输出契约。
+4. 统计结果给出样本量、检验名、统计量、p 值、效应量、探索性说明；分组 Shapiro-Wilk、Levene、Kruskal-Wallis 参考与适用时的两项 95% CI；分组少于 2、方差为 0、`alpha` 越界等边界情况不崩溃且如实说明。
+5. 报告质量检查能发现缺失章节（含任务回答）、占位符、过短章节、缺失图表、草稿标记、明显未被证据支撑的数字、input→cleaned→stats 哈希链不一致与越出 run 目录的图路径；严格 QA 或最终 `success` 不放行任何 warning/fail；打包构建拒绝本机绝对路径/缺失文件。
+6. 输入自动发现、`case.json` 引用优先、单候选自动选中、多候选报错、SQLite 单表自动选表、多表报错都有测试；`assemble --status success` 不能绕过严格 QA。
+7. 日志文件包含 trace_id、时间、级别、模块、函数、文件:行号；出错时可按 trace_id 还原过程。
+8. Skill 包大小与文件数满足上限；`SKILL.md` 有合法 frontmatter 且能指导 Agent 读取任务和输出契约。
 
 ## 8. 约束与已知限制
 
-详见 `docs/KNOWN-ISSUES.md`。当前 v0.1 尚未在玻尔官方 DeepSeek Harness 上实测；三组对照（白板 Agent、简单 Prompt、同领域 Top SKILL）尚无实测数据，任何成绩只能实测后填写。
+详见 `docs/KNOWN-ISSUES.md`。当前 v0.2.0 尚未在玻尔官方 DeepSeek Harness 上实测；三组对照（白板 Agent、简单 Prompt、同领域 Top SKILL）尚无实测数据，任何成绩只能实测后填写。

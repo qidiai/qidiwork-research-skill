@@ -166,17 +166,27 @@ def clean_dataframe(frame: pd.DataFrame, config: dict[str, Any] | None) -> tuple
                     raise CleaningError("coerce_numeric requires a non-empty 'columns' list")
                 for name in target:
                     _restore_name(list(data.columns), name)
-                    before_nonnull = data[name].notna()
-                    converted = pd.to_numeric(data[name], errors="coerce")
+                    original = data[name]
+                    before_nonnull = original.notna()
+                    was_numeric = pd.api.types.is_numeric_dtype(original) and not pd.api.types.is_bool_dtype(original)
+                    converted = pd.to_numeric(original, errors="coerce")
                     failed = int((before_nonnull & converted.isna()).sum())
-                    if failed:
+                    if not was_numeric:
+                        # Always assign: an object column that already contains
+                        # numeric-looking strings must still become a numeric
+                        # dtype, or downstream stats silently drop the column.
+                        data[name] = converted
+                        converted_cells = int(before_nonnull.sum())
+                        if converted_cells:
+                            cells_changed += converted_cells
+                            changed_columns.append(str(name))
+                        if failed:
+                            warnings.append(f"coerce_numeric column {name!r}: {failed} non-empty values could not be parsed and became NaN")
+                    elif failed:
                         data[name] = converted
                         cells_changed += failed
                         changed_columns.append(str(name))
                         warnings.append(f"coerce_numeric column {name!r}: {failed} non-empty values could not be parsed and became NaN")
-                    elif not np.array_equal(data[name].fillna("__x__").astype(str), converted.fillna("__x__").astype(str)):
-                        data[name] = converted
-                        changed_columns.append(str(name))
                 detail = {"columns": [str(n) for n in target]}
             elif op == "drop_duplicates":
                 subset = step.get("subset")

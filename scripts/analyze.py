@@ -28,6 +28,7 @@ import pandas as pd
 from clean_data import CleaningError, clean_file
 from eda_stats import analyze_stats_dataframe, stats_file
 from experience_bank import suggest_for_profile
+from input_discovery import InputDiscoveryError, discover_inputs, format_discovery
 from make_figures import make_figures
 from profile_data import profile_dataframe, profile_file, profile_markdown
 from qidi_io import get_versions, now_iso, read_json, read_table, sha256_file, write_json
@@ -35,8 +36,11 @@ from qidi_logging import configure_logging, get_logger, get_trace_id, log_enviro
 from report_builder import build_report
 from report_quality import write_qa
 
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 LOG = get_logger("qidi.analyze")
+
+APP_OUTPUT = Path("/app/output")
+APP_WORK = Path("/app/work")
 
 
 # ---------------------------------------------------------------------------
@@ -47,6 +51,82 @@ def _ensure_dir(path: str | Path) -> Path:
     directory = Path(path)
     directory.mkdir(parents=True, exist_ok=True)
     return directory
+
+
+def _default_out_dir(dataset_id: str) -> Path:
+    """Prefer the platform result directory, then work dir, then local runs/."""
+
+    if APP_OUTPUT.is_dir():
+        return APP_OUTPUT
+    if APP_WORK.is_dir():
+        return APP_WORK / dataset_id
+    return Path.cwd() / "runs" / dataset_id
+
+
+def _discovery_for_provenance(discovery: dict[str, Any] | None) -> dict[str, Any] | None:
+    if not discovery:
+        return None
+    keys = (
+        "input_root",
+        "task_file",
+        "case_file",
+        "case_id",
+        "selection",
+        "table_selection",
+        "tables",
+        "output_contract",
+    )
+    result = {key: discovery.get(key) for key in keys if key in discovery}
+
+    def _portable(path_value: Any) -> Any:
+        if not isinstance(path_value, str) or not path_value:
+            return path_value
+        try:
+            return Path(path_value).resolve().relative_to(Path.cwd().resolve()).as_posix()
+        except (OSError, ValueError):
+            return path_value
+
+    for key in ("input_root", "task_file", "case_file"):
+        if key in result:
+            result[key] = _portable(result[key])
+    return result
+
+
+def _resolve_run_context(args: argparse.Namespace) -> dict[str, Any]:
+    """Resolve input file/id/table/out with explicit flags taking precedence."""
+
+    discovery = discover_inputs(
+        explicit_input=getattr(args, "input", None),
+        input_dir=getattr(args, "input_dir", None),
+    )
+    data_file = discovery.get("data_file")
+    if not data_file:
+        raise InputDiscoveryError("未能解析到输入数据文件")
+    raw_id = getattr(args, "id", None) or discovery.get("case_id") or Path(str(data_file)).stem
+    dataset_id = str(raw_id).strip() or Path(str(data_file)).stem
+    out_arg = getattr(args, "out", None)
+    out = str(out_arg) if out_arg else str(_default_out_dir(dataset_id))
+    table = getattr(args, "table", None) or discovery.get("table")
+    explicit_arg = getattr(args, "input", None)
+    if explicit_arg and str(explicit_arg).strip().lower() != "auto" and Path(str(explicit_arg)).is_file():
+        # Preserve a user-supplied relative input path so locally generated
+        # reports and cleaning logs stay portable rather than embedding cwd.
+        data_file = str(explicit_arg)
+    LOG.info(
+        "run context resolved input=%s dataset_id=%s out=%s table=%s selection=%s",
+        data_file,
+        dataset_id,
+        out,
+        table,
+        discovery.get("selection"),
+    )
+    return {
+        "discovery": discovery,
+        "data_file": str(data_file),
+        "dataset_id": dataset_id,
+        "out": out,
+        "table": table,
+    }
 
 
 def _prov_path(run_dir: Path) -> Path:
@@ -126,18 +206,25 @@ def _auto_stats_choices(run_dir: Path, frame: pd.DataFrame, target: str | None, 
         if candidates:
             target = candidates[0]
             LOG.info("auto-selected target=%s from profile hint", target)
-    if target is not None and group is None and target in frame.columns:
-        series = frame[target]
-        categorical_target = not pd.api.types.is_numeric_dtype(series)
-        # Integer-coded labels such as wine_class (1/2/3) are categorical in
-        # meaning even though the CSV reader inferred an integer dtype.
-        if pd.api.types.is_integer_dtype(series) and int(series.nunique()) <= 12:
-            lowered = target.lower()
-            if any(hint in lowered for hint in ("class", "label", "group", "category", "type", "code", "status", "stage", "outcome")):
-                categorical_target = True
+    if group is None:
+        categorical_target = False
+        if target is not None and target in frame.columns:
+            series = frame[target]
+            categorical_target = not pd.api.types.is_numeric_dtype(series)
+            # Integer-coded labels such as wine_class (1/2/3) are categorical in
+            # meaning even though the CSV reader inferred an integer dtype.
+            if pd.api.types.is_integer_dtype(series) and int(series.nunique()) <= 12:
+                lowered = target.lower()
+                if any(hint in lowered for hint in ("class", "label", "group", "category", "type", "code", "status", "stage", "outcome")):
+                    categorical_target = True
         if categorical_target:
             group = target
             LOG.info("target=%s is categorical; using it as group", target)
+        else:
+            candidates = [c for c in profile.get("candidate_groups", []) if c in frame.columns and c != target]
+            if candidates:
+                group = candidates[0]
+                LOG.info("auto-selected group=%s from profile hint", group)
     return target, group
 
 
@@ -154,6 +241,7 @@ def do_profile(
     sql: str | None = None,
     citation: str | None = None,
     trace_id: str | None = None,
+    discovery: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     out = _ensure_dir(run_dir)
     started = time.perf_counter()
@@ -176,6 +264,7 @@ def do_profile(
         "parameters": {"dataset_id": dataset_id},
         "clean_config": None,
         "citation": citation,
+        "discovery": _discovery_for_provenance(discovery),
     }
     _save_prov(out, prov)
     LOG.info("profile stage done dir=%s elapsed_s=%.3f hints=%d", out, time.perf_counter() - started, len(hints))
@@ -311,6 +400,8 @@ def do_qa(run_dir: str | Path, *, report_path: str | Path | None = None, strict:
     out = _ensure_dir(run_dir)
     prov = _read_provenance_or_error(out)
     started = time.perf_counter()
+    if report_path is None:
+        report_path = out / str((prov.get("parameters") or {}).get("report_name") or "report.md")
     qa = write_qa(out, report_path=report_path, strict=strict)
     prov.setdefault("commands", []).append({"command": " ".join(sys.argv), "at": now_iso(), "trace_id": get_trace_id()})
     _stage(prov, "qa", extra={"passed": qa.get("passed"), "summary": qa.get("summary")})
@@ -319,7 +410,7 @@ def do_qa(run_dir: str | Path, *, report_path: str | Path | None = None, strict:
     return qa
 
 
-def _artifact_evidence(run_dir: Path) -> dict[str, dict[str, Any]]:
+def _artifact_evidence(run_dir: Path, *, report_name: str = "report.md") -> dict[str, dict[str, Any]]:
     roles = {
         "profile.md": "human-readable data profile",
         "profile.json": "machine-readable data profile",
@@ -329,11 +420,14 @@ def _artifact_evidence(run_dir: Path) -> dict[str, dict[str, Any]]:
         "correlation_pearson.csv": "Pearson correlation matrix",
         "correlation_spearman.csv": "Spearman correlation matrix",
         "figures.json": "figure registry",
-        "report.md": "report",
         "qa_report.json": "report quality checks",
         "provenance.json": "commands, versions, input/output hashes",
         "result.json": "machine-readable result envelope",
     }
+    if report_name != "report.md":
+        roles[report_name] = "report"
+    else:
+        roles["report.md"] = "report"
     artifacts: dict[str, dict[str, Any]] = {}
     for name, role in roles.items():
         path = run_dir / name
@@ -345,8 +439,15 @@ def _artifact_evidence(run_dir: Path) -> dict[str, dict[str, Any]]:
             registry = read_json(fig_registry_path)
             for item in registry.get("figures", []):
                 rel = str(item.get("path") or "")
-                path = run_dir / rel
-                if rel and path.exists():
+                if not rel:
+                    continue
+                path = (run_dir / rel).resolve()
+                try:
+                    path.relative_to(run_dir.resolve())
+                    inside_run = True
+                except (OSError, ValueError):
+                    inside_run = False
+                if inside_run and path.exists():
                     artifacts[rel] = {"path": rel, "role": f"figure ({item.get('type')})", "sha256": sha256_file(path), "bytes": path.stat().st_size}
         except Exception as exc:  # noqa: BLE001
             LOG.warning("could not register figure artifacts: %s", exc)
@@ -360,6 +461,8 @@ def do_assemble(
     note: str | None = None,
     case_id: str | None = None,
     result_name: str = "result.json",
+    report_name: str | None = None,
+    strict: bool = False,
 ) -> dict[str, Any]:
     """Assemble result.json from the evidence artifacts."""
 
@@ -368,9 +471,15 @@ def do_assemble(
     profile = read_json(out / "profile.json") if (out / "profile.json").exists() else None
     stats = read_json(out / "stats.json") if (out / "stats.json").exists() else None
     cleaning = read_json(out / "cleaning_log.json") if (out / "cleaning_log.json").exists() else None
-    qa = read_json(out / "qa_report.json") if (out / "qa_report.json").exists() else None
-    report_path = out / "report.md"
+    params = prov.get("parameters") or {}
+    resolved_report_name = report_name or str(params.get("report_name") or "report.md")
+    report_path = out / resolved_report_name
     has_report = report_path.exists()
+
+    # Re-run QA against the current report instead of trusting a potentially
+    # stale qa_report.json. Missing QA files are never treated as passing.
+    qa = write_qa(out, report_path=report_path, strict=False) if has_report else None
+
     if status is None:
         if profile and stats and has_report and qa and qa.get("passed"):
             status = "success"
@@ -380,18 +489,33 @@ def do_assemble(
             status = "failed"
     if status not in {"success", "partial", "failed"}:
         raise ValueError("status must be success, partial or failed")
-    if status == "success" and qa and not qa.get("passed"):
-        LOG.warning("requested status=success but QA did not pass; downgrading to partial")
-        status = "partial"
-        note = (note or "") + " QA contains blocking issues."
+
+    if status == "success":
+        # A final successful delivery must pass strict QA: draft markers,
+        # unresolved numeric-traceability warnings and missing evidence all
+        # block the gate. This also re-checks the report after any edits.
+        if not has_report:
+            status = "partial"
+            note = ((note + " ") if note else "") + f"Final QA failed: {resolved_report_name} is missing."
+        else:
+            qa = write_qa(out, report_path=report_path, strict=True)
+            if not qa.get("passed"):
+                failed = "; ".join(str(item) for item in qa.get("failed", [])[:4])
+                LOG.warning("requested status=success but strict QA failed; downgrading to partial: %s", failed)
+                status = "partial"
+                note = ((note + " ") if note else "") + f"Final QA (strict) failed: {failed}"
+    elif strict and has_report:
+        qa = write_qa(out, report_path=report_path, strict=True)
 
     source: dict[str, Any] = {"input": dict(prov.get("input") or {})}
     if prov.get("citation"):
         source["citation"] = prov.get("citation")
-    params = prov.get("parameters") or {}
     input_info = prov.get("input") or {}
-    n_rows = (profile or {}).get("dataset", {}).get("n_rows", input_info.get("n_rows"))
-    n_columns = (profile or {}).get("dataset", {}).get("n_columns", input_info.get("n_columns"))
+    raw_n_rows = (profile or {}).get("dataset", {}).get("n_rows", input_info.get("n_rows"))
+    raw_n_columns = (profile or {}).get("dataset", {}).get("n_columns", input_info.get("n_columns"))
+    analysis_shape = (stats or {}).get("shape") or {}
+    n_rows = analysis_shape.get("n_rows", raw_n_rows)
+    n_columns = analysis_shape.get("n_columns", raw_n_columns)
     headline: dict[str, Any] = {}
     if profile:
         headline["missing_cells"] = int(sum(c.get("missing", 0) for c in profile.get("columns", [])))
@@ -448,20 +572,6 @@ def do_assemble(
         "note": "Group tests and correlations are exploratory; no causal claim is made. Task-specific uncertainty must be added by the Agent.",
     }
 
-    # Record the assemble stage before hashing evidence so result.json points
-    # at the final provenance file (not a pre-assemble snapshot).
-    _stage(prov, "assemble", extra={"status": status, "result": result_name})
-    _save_prov(out, prov)
-    artifacts = _artifact_evidence(out)
-    # Result file is not hashed inside itself; drop it from the evidence map.
-    artifacts.pop(result_name, None)
-    evidence = {
-        "artifacts": artifacts,
-        "provenance": "provenance.json",
-        "cleaning_log": "cleaning_log.json" if cleaning else None,
-        "report": "report.md" if has_report else None,
-        "qa_report": "qa_report.json" if qa else None,
-    }
     extensions: dict[str, Any] = {
         "experience_hints": [
             {"record_id": h.get("record_id"), "tier": h.get("tier"), "text": h.get("text"), "disclaimer": h.get("disclaimer")}
@@ -480,8 +590,10 @@ def do_assemble(
         "summary": {
             "n_rows": n_rows,
             "n_columns": n_columns,
+            "raw_n_rows": raw_n_rows,
+            "raw_n_columns": raw_n_columns,
             "language": params.get("language", "zh"),
-            "report": "report.md" if has_report else None,
+            "report": resolved_report_name if has_report else None,
             "qa_passed": bool(qa.get("passed")) if qa else False,
             "note": note,
         },
@@ -490,9 +602,9 @@ def do_assemble(
             "parameters": {"target": params.get("target"), "group": params.get("group"), "alpha": params.get("alpha")},
             "headline": headline,
             "statistics_ref": "stats.json" if stats else None,
-            "report_ref": "report.md" if has_report else None,
+            "report_ref": resolved_report_name if has_report else None,
         },
-        "evidence": evidence,
+        "evidence": {},
         "uncertainty": uncertainty,
         "exceptions": exceptions,
         "change_records": change_records,
@@ -500,6 +612,53 @@ def do_assemble(
         "extensions": extensions,
         "trace_id": prov.get("trace_id"),
     }
+
+    # Preserve explicitly required output_contract top-level fields that the
+    # Agent added to an existing result.json. The built-in envelope is rebuilt
+    # on every assemble, so without this a re-run would drop those fields.
+    contract = ((prov.get("discovery") or {}).get("output_contract") or {})
+    required_contract_fields = list(
+        dict.fromkeys(
+            [
+                str(field)
+                for field in (
+                    contract.get("required_fields")
+                    or contract.get("fields")
+                    or contract.get("field_names")
+                    or []
+                )
+            ]
+        )
+    )
+    existing_result = read_json(out / result_name) if (out / result_name).exists() else {}
+    if isinstance(existing_result, dict):
+        for field in required_contract_fields:
+            if field not in result and field in existing_result:
+                result[field] = existing_result[field]
+    missing_contract = [field for field in required_contract_fields if field not in result]
+    if status == "success" and missing_contract:
+        status = "partial"
+        closure_note = "Output contract required fields missing: " + ", ".join(missing_contract)
+        note = ((note + " ") if note else "") + closure_note
+        result["status"] = "partial"
+        result["summary"]["note"] = note
+        result["exceptions"].append(closure_note)
+
+    # Record the final assemble status before hashing evidence so result.json
+    # and provenance.json describe the same final state.
+    _stage(prov, "assemble", extra={"status": status, "result": result_name})
+    _save_prov(out, prov)
+    artifacts = _artifact_evidence(out, report_name=resolved_report_name)
+    # Result file is not hashed inside itself; drop it from the evidence map.
+    artifacts.pop(result_name, None)
+    result["evidence"] = {
+        "artifacts": artifacts,
+        "provenance": "provenance.json",
+        "cleaning_log": "cleaning_log.json" if cleaning else None,
+        "report": resolved_report_name if has_report else None,
+        "qa_report": "qa_report.json" if qa else None,
+    }
+
     write_json(out / result_name, result)
     LOG.info("assembled result dir=%s status=%s rows=%s cols=%s", out, status, n_rows, n_columns)
     return result
@@ -522,10 +681,16 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="analyze.py", description="QidiWork Research Analysis Skill CLI")
     sub = parser.add_subparsers(dest="command", required=True)
 
+    p = sub.add_parser("discover", parents=[common], help="locate task.md/case.json/data under /input or ./input")
+    p.add_argument("--input", default=None, help="data file, data directory, or 'auto' (default: auto-discover)")
+    p.add_argument("--input-dir", default=None, help="directory to scan (default: /input, then ./input)")
+    p.add_argument("--json", action="store_true", help="print the full discovery record as JSON")
+
     p = sub.add_parser("profile", parents=[common], help="profile input data and write profile.json/md")
-    p.add_argument("--id", required=True, help="dataset id")
-    p.add_argument("--input", required=True, help="input CSV/TSV/JSON/SQLite/Excel path")
-    p.add_argument("--out", required=True, help="run directory")
+    p.add_argument("--id", default=None, help="dataset id (default: case.json case_id, else data file stem)")
+    p.add_argument("--input", default=None, help="input CSV/TSV/JSON/SQLite/Excel path; omit or 'auto' to discover /input or ./input")
+    p.add_argument("--input-dir", default=None, help="directory to scan when --input is auto")
+    p.add_argument("--out", default=None, help="run directory (default: /app/output, /app/work/<id>, or ./runs/<id>)")
     p.add_argument("--table", default=None, help="SQLite table name (required when DB has multiple tables)")
     p.add_argument("--sql", default=None, help="optional SQL query for SQLite input")
     p.add_argument("--citation", default=None, help="dataset citation included in report")
@@ -563,11 +728,14 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--status", choices=["success", "partial", "failed"], default=None)
     p.add_argument("--note", default=None)
     p.add_argument("--case-id", default=None)
+    p.add_argument("--report-name", default=None, help="report filename (default: value from the report stage, else report.md)")
+    p.add_argument("--strict", action="store_true", help="run QA in strict mode; success always requires strict QA")
 
     p = sub.add_parser("pipeline", parents=[common], help="run profile→clean→stats→figures→report→qa→result")
-    p.add_argument("--id", required=True)
-    p.add_argument("--input", required=True)
-    p.add_argument("--out", required=True)
+    p.add_argument("--id", default=None, help="dataset id (default: case.json case_id, else data file stem)")
+    p.add_argument("--input", default=None, help="data file, directory, or 'auto'; omit to discover /input or ./input")
+    p.add_argument("--input-dir", default=None, help="directory to scan when --input is auto")
+    p.add_argument("--out", default=None, help="run directory (default: /app/output, /app/work/<id>, or ./runs/<id>)")
     p.add_argument("--table", default=None)
     p.add_argument("--sql", default=None)
     p.add_argument("--target", default=None)
@@ -602,8 +770,27 @@ def _args_dict(args: argparse.Namespace) -> dict[str, Any]:
     return {k: v for k, v in vars(args).items() if k not in {"command", "log_dir", "log_level", "trace_id"}}
 
 
+def cmd_discover(args: argparse.Namespace) -> int:
+    discovery = discover_inputs(explicit_input=args.input, input_dir=args.input_dir)
+    if args.json:
+        print(json.dumps(discovery, ensure_ascii=False, indent=2))
+    else:
+        print(format_discovery(discovery))
+    return 0
+
+
 def cmd_profile(args: argparse.Namespace) -> int:
-    do_profile(args.out, dataset_id=args.id, input_path=args.input, table=args.table, sql=args.sql, citation=args.citation)
+    ctx = _resolve_run_context(args)
+    do_profile(
+        ctx["out"],
+        dataset_id=ctx["dataset_id"],
+        input_path=ctx["data_file"],
+        table=ctx["table"],
+        sql=args.sql,
+        citation=args.citation,
+        trace_id=args.trace_id,
+        discovery=ctx["discovery"],
+    )
     return 0
 
 
@@ -633,15 +820,35 @@ def cmd_qa(args: argparse.Namespace) -> int:
 
 
 def cmd_assemble(args: argparse.Namespace) -> int:
-    do_assemble(args.run_dir, status=args.status, note=args.note, case_id=args.case_id)
+    result = do_assemble(
+        args.run_dir,
+        status=args.status,
+        note=args.note,
+        case_id=args.case_id,
+        report_name=args.report_name,
+        strict=args.strict,
+    )
+    if args.status == "success" and result.get("status") != "success":
+        return 2
     return 0
 
 
 def cmd_pipeline(args: argparse.Namespace) -> int:
     started = time.perf_counter()
-    out = Path(args.out)
-    LOG.info("pipeline start id=%s input=%s out=%s", args.id, args.input, out)
-    do_profile(out, dataset_id=args.id, input_path=args.input, table=args.table, sql=args.sql, citation=args.citation, trace_id=args.trace_id)
+    ctx = _resolve_run_context(args)
+    out = Path(ctx["out"])
+    dataset_id = ctx["dataset_id"]
+    LOG.info("pipeline start id=%s input=%s out=%s", dataset_id, ctx["data_file"], out)
+    do_profile(
+        out,
+        dataset_id=dataset_id,
+        input_path=ctx["data_file"],
+        table=ctx["table"],
+        sql=args.sql,
+        citation=args.citation,
+        trace_id=args.trace_id,
+        discovery=ctx["discovery"],
+    )
     if args.clean_config:
         do_clean(out, config_path=args.clean_config)
     else:
@@ -651,14 +858,21 @@ def cmd_pipeline(args: argparse.Namespace) -> int:
     do_figures(out)
     do_report(out, language=args.language, title=args.title, citation=args.citation, task_goal=args.task_goal)
     qa = do_qa(out, strict=args.strict)
-    result = do_assemble(out, status=args.status, note="Generic EDA pipeline output; task-specific analysis is still required.")
+    result = do_assemble(
+        out,
+        status=args.status,
+        note="Generic EDA pipeline output; task-specific analysis is still required.",
+        strict=args.strict,
+    )
     LOG.info(
         "pipeline done id=%s elapsed_s=%.3f qa_passed=%s result_status=%s",
-        args.id,
+        dataset_id,
         time.perf_counter() - started,
         qa.get("passed"),
         result.get("status"),
     )
+    if args.status == "success" and result.get("status") != "success":
+        return 2
     return 0 if qa.get("passed") else 2
 
 
@@ -696,6 +910,7 @@ def cmd_compress_trace(args: argparse.Namespace) -> int:
 
 
 HANDLERS = {
+    "discover": cmd_discover,
     "profile": cmd_profile,
     "clean": cmd_clean,
     "stats": cmd_stats,

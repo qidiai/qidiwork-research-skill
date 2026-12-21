@@ -5,6 +5,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import pytest
 
 from eda_stats import analyze_stats_dataframe, stats_file
 from make_figures import make_figures
@@ -27,12 +28,17 @@ def test_welch_t_group_tests_and_effect_size():
     assert value["test"] == "welch_t"
     assert value["n_total"] == 12
     assert value["p_value"] < 0.001
-    assert value["p_value_fdr"] <= value["p_value"] + 1e-15 or value["p_value_fdr"] >= value["p_value"]
+    assert value["p_value_fdr"] >= value["p_value"] - 1e-15
+    assert value["p_value_fdr"] <= 1.0
     assert value["effect_size_name"] == "cohen_d"
     assert value["effect_size"] is not None and value["effect_size"] > 0
     assert "levene_p_value" in value
     assert value["groups"][0]["n"] == 6
     assert value["mean_difference"] == 6.0
+    assert len(value["normality_checks"]) == 2
+    assert {item["method"] for item in value["normality_checks"]} <= {"shapiro_wilk", "not_tested", "failed"}
+    ci = value["mean_difference_ci95"]
+    assert ci[0] < value["mean_difference"] < ci[1]
 
 
 def test_anova_three_groups():
@@ -61,7 +67,29 @@ def test_correlation_target_and_edges():
     assert 0.8 < item["pearson_r"] < 1.0
     assert item["n"] == 6
     assert "pearson_p_fdr" in item
+    assert item["pearson_r_ci95"][0] < item["pearson_r"] < item["pearson_r_ci95"][1]
     assert stats["correlations"]["top_pairs"][0]["a"] == "x"
+
+
+def test_non_normal_group_is_flagged_but_test_still_runs():
+    df = pd.DataFrame(
+        {
+            "group": ["A"] * 6 + ["B"] * 6,
+            "value": [1.0, 1.0, 1.0, 1.0, 1.0, 1000.0, 2.0, 2.0, 2.0, 2.0, 2.0, 1002.0],
+        }
+    )
+    stats = analyze_stats_dataframe(df, dataset_id="skew", target="value", group="group")
+    test = stats["group_tests"][0]
+    assert test["test"] == "welch_t"
+    assert test["normality_warning"]
+    assert any("Shapiro-Wilk" in warning for warning in stats["warnings"])
+    assert "Shapiro-Wilk" in " ".join(stats["assumptions"])
+
+
+def test_alpha_must_be_between_zero_and_one():
+    df = pd.DataFrame({"x": [1.0, 2.0], "y": [2.0, 3.0]})
+    with pytest.raises(ValueError, match="alpha"):
+        analyze_stats_dataframe(df, dataset_id="bad_alpha", alpha=1.0)
 
 
 def test_single_group_is_skipped_with_warning():

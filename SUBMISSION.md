@@ -1,7 +1,7 @@
 # SUBMISSION — QidiWork Research Analysis Skill
 
 > 玻尔 AI 产品挑战赛 Skill 共创（共创三群）/ 科研多步骤数据分析方向。
-> **当前状态：v0.1 本地验证版；公开 GitHub：<https://github.com/qidiai/qidiwork-research-skill>；三组对照尚未实测。** 任何具体增益数字都将在实验完成后如实填写；本文件当前不填造数字。
+> **当前状态：v0.2.0 本地验证版；公开 GitHub：<https://github.com/qidiai/qidiwork-research-skill>；三组对照尚未实测。** 任何具体增益数字都将在实验完成后如实填写；本文件当前不填造数字。
 
 ## 一、好任务：真实问题是什么
 
@@ -27,7 +27,7 @@
 
 | 设计 | 说明 |
 |---|---|
-| 先读题，后分析 | 强制读取 `task.md`、`case.json`、`output_contract`；不硬编码固定数据集答案 |
+| 先找输入，后读题 | `discover` 先解析 `/input`、`task.md`、`case.json`、数据候选与 `output_contract` 摘要；不硬编码固定数据集答案 |
 | 证据链 | 输入 SHA-256、清洗日志（每步行数/单元格变化）、统计 JSON、图登记、命令/版本/trace_id 全部落盘 |
 | 不静默处理 | 默认不清洗；每步清洗显式配置；缺失/异常/零方差/小样本都进入 warnings/exceptions/uncertainty |
 | 报告质量 Rail | 检查必需章节、占位符、图引用存在性、证据文件、数字可追溯性；fail 会阻断 `success` |
@@ -37,14 +37,16 @@
 
 ### 当前已验证的事实（本地）
 
-- **自动化测试：38 项全部通过**（`python -m pytest tests -q`，2026-12-16，Python 3.12）。
+- **自动化测试：54 项全部通过**（`python -m pytest tests -q`，2026-12-18，Python 3.12）。
 - **四个公开数据端到端运行 + SQLite 运行完成**：
   - Concrete：1030×9；25 个完全重复行；0 缺失；目标 `compressive_strength`；Pearson 与 `cement` r=0.498、`superplasticizer` r=0.366、`age_days` r=0.329（p_fdr 均 <1e-25）。
   - Iris（UCI bezdekIris 修正版）：150×5；1 个重复行；四个形态学变量在 3 个 species 间经 BH-FDR 后均显著；`petal_length_cm` eta²=0.941、`petal_width_cm` eta²=0.929。
   - Wine：178×14；0 重复；13 个数值特征在 3 个 class 间经 BH-FDR 后均显著；`flavanoids` eta²=0.728、`proline` eta²=0.704。
   - Iris SQLite：与 CSV 输入得到相同的 4 个显著检验结果（同样的数据，不同输入格式）。
 - **清洗演示（合成 messy_demo，不是科研真实数据）**：7 步显式规则把 26 行→24 行、缺失单元格 2→0、删除 2 个重复 sample_id、标记并缩尾 1 个 IQR 异常值；每一步写入 cleaning_log。
-- **QA**：5 次 demo 运行 `qa_report.json` 均 `passed=true`（7/7 通过；0 fail，0 warn）。
+- **QA**：5 次 demo 运行 `qa_report.json` 均 `passed=true`（8 pass / 1 warn / 0 fail；唯一 warn 为 `task_completion`，提示 pipeline 仍是通用 EDA 草稿）；`result.status` 均为 `partial`。
+- **收尾门槛（2026-12-18 新增）**：`assemble --status success` 会重跑严格 QA；草稿标记、任务回答为空、数字不可追溯、缺证据或契约必填字段缺失都会降级 `partial` 并返回 2。输入支持 `discover` 自动发现；统计附分组 Shapiro-Wilk 与两组/相关近似 95% CI。
+- **证据链硬校验**：`hash_consistency` 核对 input → cleaning → stats → 当前 `cleaned.csv` 的 SHA-256 与 stats 行列数；重新清洗未重算 stats 会判 fail，不能继续 success；图引用/证据登记限制在 run 目录内。
 - **审计修正**：原 PR !7492 的假设评分越界（LLM 返回 999 时总分 1506）已修复为 1–10 钳制与维度独立计分；TTL 查询不老化、OTLP 未按时间排序、空轨迹幽灵段、4 点不压缩等已有回归测试。
 
 ### 与已有方案的关系（诚实边界）
@@ -70,7 +72,7 @@
 | ③ 同领域 Top SKILL | 选公开的科研数据分析 Skill（发布前确定并注明作者/链接/许可） | 同上 |
 | Ours | 加载本 SKILL.md + scripts | 同上 |
 
-**目前可说的“效果”只限工程验证，不是相对增益：** 38 个测试通过、5 个端到端样例 QA 通过、清洗日志可逐步核对。三组增益在实测前将为空白，不用推测/模拟数字代替。
+**目前可说的“效果”只限工程验证，不是相对增益：** 54 个测试通过、5 个端到端样例 QA 通过、清洗日志可逐步核对。三组增益在实测前将为空白，不用推测/模拟数字代替。
 
 ### 对应题面评分维度（自评映射，不是官方得分）
 
@@ -79,8 +81,8 @@
 | 实际效果（40） | `SKILL.md` 固定五段链路；`profile → clean → stats → figures → report → qa → assemble`；输入哈希、清洗日志、统计 JSON、图登记、报告、result 与 QA 均可复算；5 个本地公开数据 demo 全通过（非官方分数） |
 | 使用增益（25） | 用 1 条 `pipeline` 命令减少手工编排；报告草稿由证据生成；三组对照协议已写在本节，**待实测**，不填造数字 |
 | 创新增益（15） | 分层经验提示、假设评估辅助排序、轨迹压缩、报告质量 Rail；修复审计缺陷并保留测试；与上游 PR !7492 的关系见引用与致敬 |
-| 可靠体验（10） | 空表/缺列/类型错误/未知清洗 op/零方差组/少于 2 组等有明确错误或跳过说明；`partial`/`failed` 状态诚实；QA re-check；测试 38 项 |
-| 生态贡献（10） | 使用说明、字段契约、最小示例、数据来源与许可、模板、38 个测试、端到端 demo 复现脚本、`build_skill_package.py` 资源校验、公开 GitHub 仓库 |
+| 可靠体验（10） | 输入自动发现、空表/缺列/类型错误/未知清洗 op/零方差组/少于 2 组等有明确错误或跳过说明；`partial`/`failed` 状态诚实；严格 QA 与 fresh check；测试 54 项 |
+| 生态贡献（10） | 使用说明、字段契约、最小示例、数据来源与许可、模板、54 个测试、端到端 demo 复现脚本、`build_skill_package.py` 资源/路径校验、公开 GitHub 仓库 |
 | GitHub 公开链接（+5） | <https://github.com/qidiai/qidiwork-research-skill>（需评审无需登录可打开；以 GitHub 公开访问为准） |
 
 ## 四、引用与致敬

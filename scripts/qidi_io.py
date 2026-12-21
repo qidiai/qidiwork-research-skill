@@ -160,6 +160,9 @@ def read_table(
     if suffix in {".sqlite", ".sqlite3", ".db"}:
         connection = sqlite3.connect(f"file:{source.as_posix()}?mode=ro", uri=True)
         try:
+            # Enforce read-only at the connection level as well: even an
+            # accidental write statement or ATTACH must not create files.
+            connection.execute("PRAGMA query_only = ON")
             tables = _sqlite_tables(connection)
             counts = _sqlite_table_counts(connection, tables)
             meta["tables"] = tables
@@ -167,6 +170,9 @@ def read_table(
             if sql and table:
                 raise ValueError("pass either table or sql, not both")
             if sql:
+                stripped_sql = sql.lstrip().lower()
+                if not (stripped_sql.startswith("select") or stripped_sql.startswith("with")):
+                    raise ValueError("--sql only accepts read-only SELECT/WITH queries")
                 frame = pd.read_sql_query(sql, connection)
                 meta["table"] = None
                 meta["sql"] = sql

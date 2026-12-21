@@ -15,6 +15,7 @@
   │  /input/task.md + case.json + 数据
   ▼
 Agent（SKILL.md 工作流）
+  ├─ 0. input_discovery.py：发现 task/case/数据/表/契约摘要（不读全文）
   ├─ 1. 输入快照与契约解析（原始哈希、字段、输出要求）
   ├─ 2. profile_data.py → profile.json / profile.md
   ├─ 3. 分析规划：读经验提示 + 假设评分（可选）→ 选定分析路径
@@ -22,14 +23,14 @@ Agent（SKILL.md 工作流）
   ├─ 5. eda_stats.py → stats.json + 相关矩阵 CSV
   ├─ 6. make_figures.py → figures/*.png + figures.json
   ├─ 7. 按 task.md 补任务特定分析与解释；生成 report.md
-  ├─ 8. report_quality.py → qa_report.json
-  └─ 9. build_result.py / assemble → result.json + provenance.json
+  ├─ 8. report_quality.py → qa_report.json（含 task_completion / content_substance）
+  └─ 9. assemble → 严格 QA 复核 → result.json + provenance.json
 ```
 
 支持两种运行模式：
 
 - **分步模式**：Agent 按任务需要分别调用脚本、自己写额外分析脚本，最后统一 QA。适合未知固定案例。
-- **pipeline 模式**：`python scripts/analyze.py pipeline --input ... --id ...` 一键生成通用 EDA 草稿；用于快速启动、演示与基线对照，不代替任务特定解释。
+- **pipeline 模式**：`python scripts/analyze.py pipeline [--input auto]` 一键生成通用 EDA 草稿；输入/id/out 会自动解析，用于快速启动、演示与基线对照，不代替任务特定解释。
 
 ## 3. 目录结构
 
@@ -42,10 +43,12 @@ qidiwork_research_skill/
 ├── LICENSE                   # Apache-2.0
 ├── THIRD_PARTY_NOTICES.md    # UCI 数据与上游代码来源
 ├── requirements.txt
+├── requirements-dev.txt      # pytest / xlrd（仅开发/演示）
 ├── docs/                     # 需求、设计、变更、已知问题
 ├── scripts/
 │   ├── qidi_logging.py       # 统一日志（控制台+按天文件，trace_id）
 │   ├── qidi_io.py            # 输入读取、哈希、JSON 输出、版本收集
+│   ├── input_discovery.py     # /input 自动发现、case/任务定位、契约摘要
 │   ├── profile_data.py       # 数据剖析
 │   ├── clean_data.py         # 规则驱动清洗与清洗日志
 │   ├── eda_stats.py          # 描述/分组统计、检验、相关
@@ -88,8 +91,8 @@ qidiwork_research_skill/
 ### 4.4 stats.json
 
 - `numeric_summary`, `categorical_summary`, `group_summary`
-- `group_tests`：两组用 Welch t 检验 + Cohen's d；≥3 组用单因素 ANOVA + eta²；附带 Levene 方差齐性检验；p 值附 BH-FDR 修正；说明正态性未验证、探索性。
-- `correlations`：Pearson/Spearman 矩阵与与目标变量的相关排序（仅数值目标）；大矩阵写 CSV。
+- `group_tests`：两组用 Welch t + Cohen's d；≥3 组用单因素 ANOVA + eta²；附 Levene、Kruskal-Wallis 参考、分组 Shapiro-Wilk（3≤n≤5000；标注原因）与两组均值差近似 95% CI；p 值附 BH-FDR 修正；说明探索性，非显著正态检验不证明正态。
+- `correlations`：Pearson/Spearman 矩阵与目标变量相关排序（仅数值目标）；`pearson_r_ci95` 为 Fisher z 近似；大矩阵另写 CSV。
 - `warnings` / `assumptions`：样本量过小、组数不足、常量列、缺失后样本不足等。
 
 ### 4.5 图
@@ -101,16 +104,20 @@ qidiwork_research_skill/
 检查项：
 
 - `required_sections`：摘要、数据与方法、数据质量、结果、图表、复现证据、异常与限制、不确定性（英文同义标题也可）。
+- `task_answers`：任务回答（`## 任务回答` / `## Task answers`）为必需章节；草稿态由 `task_completion` 记 warn。
 - `placeholders`：TODO/TBD/待补/待确认/占位等。
-- `figure_refs`：Markdown 引用图片存在且在 figures.json 登记。
+- `content_substance`：摘要 / 任务回答 / 结果章节不足 20 个有效字符 → fail。
+- `task_completion`：报告仍含草稿标记、任务回答仍是模板或过短 → warn；填好任务回答并清理草稿后 pass。
+- `figure_references`：Markdown 引用图片存在且在 figures.json 登记。
 - `evidence_files`：profile/stats/provenance/figures 等存在。
+- `hash_consistency`：核对 input → profile/cleaning → stats → 当前 `cleaned.csv` 的 SHA-256 与 stats shape；重新清洗后未重算 stats 判 fail；图引用与 artifact 登记路径必须留在 run 目录内。
 - `numeric_traceability`：抽取报告中的数字，与统计/剖析/清洗日志中的数值比较（按小数位容差），列出无法对应的数字（warning，可人工复核）。
 - `status`：若报告或 result 为 partial/failed，必须显式说明异常/不确定性。
-- 总体 `passed` 仅在无 fail 时为 true；warning 不阻断但记录。
+- 总体 `passed` 仅在无 fail 时为 true；`--strict` 会把 warning 就地改为 fail，并同步写入 `failed` 列表与计数。`assemble --status success` 自动以严格模式复核。
 
 ### 4.7 result.json
 
-最小信封：`schema_version`, `case_id`, `generated_at`, `status`, `source`, `summary`, `results`（执行的分析结果文件索引）, `evidence`, `uncertainty`, `exceptions`, `change_records`, `qa`, `extensions`。与题目 output_contract 合并时保留所有要求字段；无法满足的要求进入 `exceptions` 并在 `status` 标部分完成。
+最小信封：`schema_version`, `case_id`, `generated_at`, `status`, `source`, `summary`, `results`, `evidence`, `uncertainty`, `exceptions`, `change_records`, `qa`, `extensions`。`summary.n_rows/n_columns` 是分析样本，`raw_n_rows/raw_n_columns` 是原始表；`report` 使用实际报告文件名。`assemble --status success` 重新严格 QA；草稿、warning/fail 或 output_contract 必填顶层字段缺失会把状态降级 `partial` 并返回 2。`result.json` 中已有的契约必填顶层字段在重新 assemble 时保留；最终写到 `/app/output/result.json`。
 
 ## 5. 四个科研扩展的移植与修正
 
@@ -131,7 +138,8 @@ qidiwork_research_skill/
 |---|---|---|
 | 使用 pandas/scipy/matplotlib | 完全 stdlib | 科研数据分析的常见依赖齐备；自写统计/绘图易错。脚本启动时检查依赖并给出明确错误；目标环境 scientific-python 提供这些库 |
 | 生成通用 EDA 报告草稿 | 让 Agent 从零写全部报告 | 降低重复劳动、保证数字与证据一致；仍要求 Agent 按 task.md 补任务特定解释 |
-| 质量检查以 warning 为主 | 直接 fail | 数字追溯有格式/舍入噪声，硬失败会阻断有效报告；真正缺失章节/文件才 fail |
+| 通用 QA 以 warning 记录线索，最终 success 强制 strict | 只做软告警 | 数字追溯有格式/舍入噪声，草稿阶段不能一刀切 fail；但最终交付必须把 warning 清零，避免草稿或错误数字被当成成功 |
+| 输入自动发现优先于追问路径 | 固定 --input/--id/--out | 评测反馈里多次出现首轮停步追问；显式参数仍优先，候选有歧义时明确报错而非猜测 |
 | 不把假设评分器作为自动决策器 | 完全自动选择分析 | 关键词启发式不可靠；仅提供候选评估与排序记录，最终由 Agent/人判断 |
 | 不将原始数据强行归一化/清洗 | 全自动清洗 | 数据语义需看任务与数据字典；默认无清洗，所有 op 写入配置和日志 |
 | 报告中文默认 | 纯英文 | 面向中文科研用户；字段名保留原样；`--language en` 可生成英文模板 |
@@ -140,7 +148,7 @@ qidiwork_research_skill/
 ## 7. 依赖与运行环境
 
 - Python 3.12（声明 >=3.10）
-- 依赖：numpy、pandas、scipy、matplotlib；可选：pytest（测试）
+- 运行依赖：numpy、pandas、scipy、matplotlib（`requirements.txt`）；开发/演示：pytest、xlrd（`requirements-dev.txt`）
 - 输入格式：CSV/TSV/JSON/SQLite（Excel 可选，需要 openpyxl，未列入 v0.1 验收）
 - 分析运行不访问网络。演示数据下载只在 `examples/build_demo_data.py` 显式执行。
 
@@ -153,16 +161,16 @@ qidiwork_research_skill/
 
 ## 9. 测试策略
 
-- 单测：类型检测、profile 字段、清洗各 op 与日志计数、t/ANOVA 结果与边界、图文件生成、QA 各检查项、经验银行 TTL/升级、假设评分边界、轨迹压缩排序。
-- 端到端：三个 UCI 数据集 CSV 与 SQLite 路径；一次完整 pipeline；断言产物存在且字段齐全。
+- 单测：类型检测、profile 字段、清洗各 op/coerce_numeric 数值 dtype/日志计数、t/ANOVA、Shapiro-Wilk、CI、边界、图文件、QA 各检查项与严格计数、输出契约保留、输入发现、经验银行 TTL/升级、假设评分边界、轨迹压缩排序、打包路径卫生。
+- 端到端：三个 UCI 数据集 CSV 与 SQLite 路径；自动发现 + 完整 pipeline；草稿→填任务回答→strict QA→assemble success；旧 QA/修改后报告/重新 clean 未重算 stats/缺契约字段/越界图路径的阻断。
 - 无网络：测试数据先由 `examples/build_demo_data.py` 构建并提交到 examples/data（CSV/SQLite 文件由仓库保存，不随 Skill 包提交）。
 - 基线：先手动设计三组对照，未实测前不得在 SUBMISSION 填写具体提升数字。
 
-## 10. 当前实现状态（2026-12-16）
+## 10. 当前实现状态（2026-12-18，v0.2.0）
 
-- 已实现：`scripts/analyze.py` 的 `profile/clean/stats/figures/report/qa/assemble/pipeline/hypotheses/compress-trace`；`qidi_logging.py`、`qidi_io.py`、`profile_data.py`、`clean_data.py`、`eda_stats.py`、`make_figures.py`、`report_builder.py`、`report_quality.py`；经验银行/假设评估/轨迹压缩修正版；`build_skill_package.py`；示例数据构造脚本与 38 个测试。
-- 已在本机验证：38 passed；5 个 demo（Iris CSV、Concrete CSV、Wine CSV、messy_demo CSV+config、Iris SQLite）由 `examples/run_demos.py` 复现，退出码 0，QA 7/7 pass，result 默认 partial；合成 messy 清洗 7 步，26→24 行、缺失 2→0。
-- 目前不包含：真实官方案例的 `case.json` 适配、三组基线实验、公开仓库发布、任务特定的回归/分类/时间序列模板。这些在 `docs/KNOWN-ISSUES.md` 中列为 P0/P1。
-- `result.json` 的 `status` 默认策略：pipeline 明确传 `partial`；`assemble --status success` 仅在 QA passed 时生效，否则降级 partial。`report.md` 里标注“自动 EDA 草稿”，不冒充任务特定答案。
-- `qa_report.json` 的 `numeric_traceability` 是 warning 级；如果补充了自定义分析，需把相应脚本/结果登记进证据或在报告中引用，以便追溯。
-- 提交包：`dist/qidiwork-research-analysis-skill/` 由 `build_skill_package.py` 生成，当前 30 个文本文件、约 0.3 MB（精确值见 `dist/skill_manifest.json`；限制 50 文件 / 单文件 500KB / 总 2MB）；`GITHUB_URL.txt` 已填 `<https://github.com/qidiai/qidiwork-research-skill>`。
+- 已实现：`discover/profile/clean/stats/figures/report/qa/assemble/pipeline/hypotheses/compress-trace`；`input_discovery.py`；`qidi_logging.py`、`qidi_io.py`、`profile_data.py`、`clean_data.py`、`eda_stats.py`、`make_figures.py`、`report_builder.py`、`report_quality.py`；经验银行/假设评估/轨迹压缩修正版；`build_skill_package.py`；示例数据构造脚本与 54 个测试。
+- 已在本机验证：54 passed；5 个 demo 由 `examples/run_demos.py` 复现，退出码 0，QA `passed=true`（8 pass / 1 warn / 0 fail；warn 为草稿 `task_completion`），result 默认 partial；合成 messy 清洗 7 步，26→24 行、缺失 2→0，result 同时记录 raw 26×4 / analyzed 24×5。
+- 目前不包含：真实官方案例的 `case.json` / `output_contract` 实测、三组基线实验、任务特定的回归/分类/时间序列模板；旧输出目录复用仍不自动清理（请每次用新 run 目录）。这些在 `docs/KNOWN-ISSUES.md` 中列为 P0/P1。
+- `result.json` 的 `status` 策略：pipeline 默认 `partial`；`assemble --status success` 会重跑严格 QA，任何 warning/fail、草稿标记或契约必填字段缺失都会降级 `partial` 并返回 2。`report.md` 初始标注“自动 EDA 草稿”，不冒充任务特定答案。
+- `numeric_traceability` 在普通 QA 中是 warning，在最终严格 QA 中阻断；补充分析的脚本/结果需登记进证据或在报告中引用。
+- 提交包：`dist/qidiwork-research-analysis-skill/` 由 `build_skill_package.py` 生成（精确文件数/字节见 `dist/skill_manifest.json`）；构建校验必需文件、UTF-8、本机盘符路径、Windows 专用启动器、GitHub URL 与 50 文件/500KB/2MB 上限。

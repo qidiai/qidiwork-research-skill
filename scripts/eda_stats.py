@@ -1,9 +1,11 @@
 """Descriptive statistics, group comparisons and correlations for tabular data.
 
 The module is intentionally explicit about what it does and does not verify:
-group tests are exploratory, normality is not automatically tested, and
-multiple comparisons are BH-FDR adjusted.  Every statistic is written to JSON
-together with sample sizes and assumptions so a report can cite the evidence.
+group tests are exploratory, per-group Shapiro-Wilk checks are reported when
+eligible (3 <= n <= 5000), and multiple comparisons are BH-FDR adjusted.
+Approximate 95% CIs are added for two-group mean differences and Pearson
+correlations where applicable.  Every statistic is written to JSON together
+with sample sizes and assumptions so a report can cite the evidence.
 """
 
 from __future__ import annotations
@@ -98,6 +100,41 @@ def _numeric_summary(series: pd.Series) -> dict[str, Any]:
     }
 
 
+def _normality_checks_for_groups(levels: list[str], arrays: list[np.ndarray]) -> list[dict[str, Any]]:
+    """Descriptive Shapiro-Wilk checks per group; never used as a hard filter."""
+
+    checks: list[dict[str, Any]] = []
+    for level, values in zip(levels, arrays):
+        n = int(len(values))
+        entry: dict[str, Any] = {"group": level, "n": n}
+        if n < 3:
+            entry.update({"method": "not_tested", "reason": "n<3"})
+        elif n > 5000:
+            entry.update({"method": "not_tested", "reason": "n>5000 (Shapiro-Wilk limit)"})
+        elif float(np.ptp(values)) == 0.0:
+            entry.update({"method": "not_tested", "reason": "constant values"})
+        else:
+            try:
+                result = _st.shapiro(values)
+                entry.update({"method": "shapiro_wilk", "statistic": _f(result.statistic), "p_value": _f(result.pvalue)})
+            except Exception as exc:  # noqa: BLE001
+                LOG.warning("Shapiro-Wilk failed group=%s n=%d: %s", level, n, exc)
+                entry.update({"method": "failed", "reason": f"{type(exc).__name__}: {exc}"})
+        checks.append(entry)
+    return checks
+
+
+def _fisher_ci95(r: float | None, n: int | None) -> list[float] | None:
+    """Approximate 95% CI for Pearson r via Fisher z (requires n > 3, |r| < 1)."""
+
+    if r is None or n is None or n <= 3 or abs(r) >= 0.999999:
+        return None
+    z = math.atanh(r)
+    se = 1.0 / math.sqrt(n - 3)
+    zcrit = 1.959963984540054
+    return [_f(math.tanh(z - zcrit * se)), _f(math.tanh(z + zcrit * se))]
+
+
 def _group_test_one(column: str, series: pd.Series, group_series: pd.Series) -> dict[str, Any]:
     """Run Welch t or one-way ANOVA for one numeric column by group."""
 
@@ -113,11 +150,21 @@ def _group_test_one(column: str, series: pd.Series, group_series: pd.Series) -> 
         "groups": groups_info,
         "n_total": int(sum(len(a) for a in arrays)),
         "alpha": ALPHA_DEFAULT,
-        "assumptions": ["exploratory; normality not tested automatically"],
+        "assumptions": ["exploratory; per-group Shapiro-Wilk checks are reported when 3<=n<=5000; tests assume approximate normality or adequate sample size"],
     }
     if _st is None:
         result.update({"test": "skipped", "skipped": True, "reason": "scipy unavailable"})
         return result
+    result["normality_checks"] = _normality_checks_for_groups(levels, arrays)
+    flagged_normality = [
+        str(check.get("group"))
+        for check in result["normality_checks"]
+        if check.get("p_value") is not None and float(check["p_value"]) < ALPHA_DEFAULT
+    ]
+    if flagged_normality:
+        result["normality_warning"] = (
+            f"Shapiro-Wilk p<{ALPHA_DEFAULT} in group(s) {flagged_normality}; parametric inference may be sensitive to non-normality"
+        )
     if len(levels) < 2:
         result.update({"test": "skipped", "skipped": True, "reason": "fewer than two groups after removing missing values"})
         return result
@@ -138,10 +185,19 @@ def _group_test_one(column: str, series: pd.Series, group_series: pd.Series) -> 
             pooled_num = (len(a) - 1) * np.var(a, ddof=1) + (len(b) - 1) * np.var(b, ddof=1)
             pooled_den = len(a) + len(b) - 2
             pooled = math.sqrt(pooled_num / pooled_den) if pooled_den > 0 and pooled_num > 0 else 0.0
-            result["mean_difference"] = _f(float(np.mean(b) - np.mean(a)))
+            difference = float(np.mean(b) - np.mean(a))
+            result["mean_difference"] = _f(difference)
             result["effect_size_name"] = "cohen_d"
-            result["effect_size"] = _f((float(np.mean(b)) - float(np.mean(a))) / pooled) if pooled > 0 else None
+            result["effect_size"] = _f(difference / pooled) if pooled > 0 else None
             result["group_order_for_difference"] = [levels[0], levels[1]]
+            try:
+                se = math.sqrt(float(np.var(a, ddof=1)) / len(a) + float(np.var(b, ddof=1)) / len(b))
+                degrees = _f(getattr(test, "df", None))
+                if se > 0 and degrees is not None and degrees > 0:
+                    tcrit = float(_st.t.ppf(0.975, degrees))
+                    result["mean_difference_ci95"] = [_f(difference - tcrit * se), _f(difference + tcrit * se)]
+            except Exception as exc:  # noqa: BLE001
+                result["mean_difference_ci_warning"] = f"{type(exc).__name__}: {exc}"
         else:
             test = _st.f_oneway(*arrays)
             result["test"] = "one_way_anova"
@@ -206,16 +262,18 @@ def _correlation_stats(numeric_frame: pd.DataFrame, target: str | None) -> dict[
             try:
                 pearson_res = _st.pearsonr(pair[target], pair[other])
                 spearman_res = _st.spearmanr(pair[target], pair[other])
-                target_correlations.append(
-                    {
-                        "feature": other,
-                        "n": n,
-                        "pearson_r": _f(pearson_res.statistic),
-                        "pearson_p": _f(pearson_res.pvalue),
-                        "spearman_r": _f(spearman_res.statistic),
-                        "spearman_p": _f(spearman_res.pvalue),
-                    }
-                )
+                item = {
+                    "feature": other,
+                    "n": n,
+                    "pearson_r": _f(pearson_res.statistic),
+                    "pearson_p": _f(pearson_res.pvalue),
+                    "spearman_r": _f(spearman_res.statistic),
+                    "spearman_p": _f(spearman_res.pvalue),
+                }
+                ci = _fisher_ci95(item["pearson_r"], n)
+                if ci is not None:
+                    item["pearson_r_ci95"] = ci
+                target_correlations.append(item)
             except Exception as exc:  # noqa: BLE001
                 LOG.warning("correlation failed target=%s feature=%s: %s", target, other, exc)
         target_correlations.sort(key=lambda item: abs(item["pearson_r"] or 0.0), reverse=True)
@@ -242,6 +300,8 @@ def analyze_stats_dataframe(
     """Compute descriptive stats, group tests and correlations."""
 
     global ALPHA_DEFAULT
+    if not isinstance(alpha, (int, float)) or not (0.0 < float(alpha) < 1.0):
+        raise ValueError("alpha must be a number strictly between 0 and 1")
     previous_alpha = ALPHA_DEFAULT
     ALPHA_DEFAULT = float(alpha)
     try:
@@ -257,7 +317,7 @@ def analyze_stats_dataframe(
         categorical = _categorical_columns(frame, numeric)
         warnings: list[str] = []
         assumptions: list[str] = [
-            "Group comparisons are exploratory. Normality is not tested automatically; inspect distributions before formal inference.",
+            "Group comparisons are exploratory. Per-group Shapiro-Wilk checks are reported when 3<=n<=5000; low power in small samples means non-normality cannot be ruled out. Inspect distributions before formal inference.",
             "Welch t-test (two groups) does not assume equal variance; one-way ANOVA assumes independent groups and approximately normal residuals.",
             "p-values are adjusted for multiple comparisons using Benjamini-Hochberg FDR across tested numeric columns.",
             "Correlation does not establish causation; outliers and confounding were not automatically ruled out.",
@@ -312,6 +372,11 @@ def analyze_stats_dataframe(
                     warnings.append(
                         f"{len(tested)} group comparisons performed; BH-FDR p-values are reported. Treat unadjusted p-values as exploratory."
                     )
+                flagged_normality = [t for t in group_tests if t.get("normality_warning")]
+                if flagged_normality:
+                    warnings.append(
+                        f"{len(flagged_normality)} group comparison(s) show Shapiro-Wilk p<{alpha} in at least one group; parametric tests may be sensitive to non-normality; consider the Kruskal-Wallis reference or rank-based checks."
+                    )
 
         correlations = _correlation_stats(frame[numeric] if numeric else pd.DataFrame(index=frame.index), target)
         if group is not None and target is not None and target == group:
@@ -345,6 +410,9 @@ def analyze_stats_dataframe(
                 "multi_group_effect_size": "eta squared = SS_between / SS_total for the one-way ANOVA.",
                 "p_adjustment": "Benjamini-Hochberg FDR across tested numeric columns.",
                 "outlier_flag_columns": "Columns ending in _outlier_iqr/_outlier_zscore are excluded from numeric summaries and tests.",
+                "normality": "Per-group Shapiro-Wilk checks are descriptive; eligibility is 3<=n<=5000. Non-significance does not prove normality.",
+                "two_group_confidence_interval": "95% CI for mean(second sorted group)-mean(first sorted group) uses Welch df and t critical value; no multiplicity adjustment.",
+                "correlation_confidence_interval": "95% CI for Pearson r uses Fisher z approximation when n>3 and |r|<1; unadjusted for multiple comparisons.",
             },
         }
         LOG.info(

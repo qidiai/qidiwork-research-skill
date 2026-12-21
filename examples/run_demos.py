@@ -62,13 +62,13 @@ def run_case(case: dict) -> dict:
         shutil.rmtree(run_dir)
     cmd = [
         sys.executable,
-        str(ANALYZE),
+        "scripts/analyze.py",
         "pipeline",
         "--id", case["id"],
-        "--input", str(ROOT / case["input"]),
-        "--out", str(run_dir),
+        "--input", case["input"],
+        "--out", run_dir.relative_to(ROOT).as_posix(),
         "--target", case["target"],
-        "--log-dir", str(ROOT / "logs"),
+        "--log-dir", "logs",
         "--log-level", "WARNING",
     ]
     if case.get("group"):
@@ -76,7 +76,7 @@ def run_case(case: dict) -> dict:
     if case.get("table"):
         cmd += ["--table", case["table"]]
     if case.get("clean_config"):
-        cmd += ["--clean-config", str(ROOT / case["clean_config"])]
+        cmd += ["--clean-config", case["clean_config"]]
     if case.get("citation"):
         cmd += ["--citation", case["citation"]]
     print("RUN", " ".join(cmd))

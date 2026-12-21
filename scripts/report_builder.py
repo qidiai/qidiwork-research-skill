@@ -22,6 +22,7 @@ ZH_LABELS = {
     "title": "科研数据分析报告",
     "draft": "自动 EDA 草稿",
     "summary": "摘要",
+    "task_answers": "任务回答",
     "methods": "数据与方法",
     "quality": "数据质量",
     "results": "结果",
@@ -44,6 +45,7 @@ EN_LABELS = {
     "title": "Research Data Analysis Report",
     "draft": "Automatic EDA draft",
     "summary": "Executive Summary",
+    "task_answers": "Task answers",
     "methods": "Data and Methods",
     "quality": "Data Quality",
     "results": "Results",
@@ -153,6 +155,7 @@ def _summary_findings(
                     )
                 )
     if stats:
+        alpha = (stats.get("parameters") or {}).get("alpha", 0.05)
         tests = [t for t in stats.get("group_tests", []) if t.get("significant_after_fdr")]
         if tests:
             t = sorted(tests, key=lambda item: (item.get("p_value_fdr") if item.get("p_value_fdr") is not None else 1.0))[0]
@@ -165,11 +168,12 @@ def _summary_findings(
                 )
             )
         elif stats.get("group_tests"):
+            alpha_label = f"{float(alpha):g}" if isinstance(alpha, (int, float)) else str(alpha)
             findings.append(
                 _t(
                     is_zh,
-                    "在 BH-FDR 0.05 阈值下未观察到显著的组间差异；不显著不等于没有差异，需结合样本量与效应量判断。",
-                    "No group difference was significant at the BH-FDR 0.05 threshold; non-significance is not evidence of no difference. Consider sample size and effect size.",
+                    f"在 BH-FDR {alpha_label} 阈值下未观察到显著的组间差异；不显著不等于没有差异，需结合样本量与效应量判断。",
+                    f"No group difference was significant at the BH-FDR {alpha_label} threshold; non-significance is not evidence of no difference. Consider sample size and effect size.",
                 )
             )
         tc = stats.get("correlations", {}).get("target_correlations")
@@ -251,6 +255,19 @@ def build_report(
         lines.append(_t(is_zh, "- 尚未生成剖析或统计结果；请先执行 profile / stats。", "- No profile or statistics yet; run profile / stats first."))
     lines.append("")
 
+    # Task answers: the generic pipeline cannot know what task.md asks. This
+    # explicit draft must be replaced before the strict final gate can pass.
+    lines.append(f"## {labels['task_answers']}")
+    lines.append("")
+    lines.append(
+        _t(
+            is_zh,
+            "> 任务回答草稿：本节尚未回答 `task.md` 的具体问题。请逐项写出问题、结论、对应证据与限制，并替换本段。",
+            "> Task-answer draft: this section has not yet answered the specific questions in `task.md`. Replace this paragraph with question-by-question answers, evidence and limitations.",
+        )
+    )
+    lines.append("")
+
     # Data and methods
     lines.append(f"## {labels['methods']}")
     lines.append("")
@@ -267,8 +284,18 @@ def build_report(
         for key, value in content:
             lines.append(f"- {key}: {value}")
         params = (stats or {}).get("parameters", {})
+        if stats and stats.get("shape"):
+            shape = stats["shape"]
+            lines.append(
+                _t(
+                    is_zh,
+                    f"- 分析样本：{shape.get('n_rows')} 行 × {shape.get('n_columns')} 列；清洗前为 {ds.get('n_rows')} 行 × {ds.get('n_columns')} 列。",
+                    f"- Analysis sample: {shape.get('n_rows')} rows x {shape.get('n_columns')} columns; before cleaning: {ds.get('n_rows')} rows x {ds.get('n_columns')} columns.",
+                )
+            )
         lines.append(_t(is_zh, f"- 分析参数：target={params.get('target')}；group={params.get('group')}；alpha={params.get('alpha')}。", f"- Analysis parameters: target={params.get('target')}; group={params.get('group')}; alpha={params.get('alpha')}."))
-        lines.append(_t(is_zh, "- 方法：数值摘要、分组检验（两组 Welch t，三组及以上单因素 ANOVA；效应量 + Levene + Kruskal-Wallis 参考）与 Pearson/Spearman 相关；p 值做 BH-FDR 校正。", "- Methods: numeric summaries; group tests (Welch t for two groups, one-way ANOVA for 3+ groups; effect sizes + Levene + Kruskal-Wallis reference); Pearson/Spearman correlations; BH-FDR adjusted p-values."))
+        lines.append(_t(is_zh, "- 显著性阈值与多重比较：alpha 见分析参数；组间检验与目标相关采用 BH-FDR 校正，效应量、样本量与不确定性一并报告。", "- Significance threshold: alpha is shown in analysis parameters; group tests and target correlations use BH-FDR adjustment, with effect sizes, sample sizes and uncertainty reported."))
+        lines.append(_t(is_zh, "- 方法：数值摘要、分组检验（两组 Welch t，三组及以上单因素 ANOVA；效应量、Levene 方差齐性、Kruskal-Wallis 参考与分组 Shapiro-Wilk 正态性检查）与 Pearson/Spearman 相关；p 值做 BH-FDR 校正；两组均值差与 Pearson r 在适用时给出近似 95% CI。", "- Methods: numeric summaries; group tests (Welch t for two groups, one-way ANOVA for 3+ groups; effect sizes, Levene variance check, Kruskal-Wallis reference and per-group Shapiro-Wilk normality checks); Pearson/Spearman correlations; BH-FDR adjusted p-values; approximate 95% CIs for two-group mean differences and Pearson r where applicable."))
         lines.append(_t(is_zh, "- 工具：`scripts/analyze.py`（pandas / scipy / matplotlib）；运行环境见 `provenance.json`。", "- Tools: `scripts/analyze.py` (pandas / scipy / matplotlib); runtime versions are recorded in `provenance.json`."))
     else:
         lines.append(_t(is_zh, "- 未找到 profile.json，无法记录数据来源与方法。", "- profile.json was not found; data source and methods cannot be recorded."))
@@ -378,7 +405,25 @@ def build_report(
                         f"{'yes' if t.get('significant_after_fdr') else 'no'} |"
                     )
                 lines.append("")
-                lines.append(_t(is_zh, "_分组检验为探索性；正态性未自动检验，p 值为 BH-FDR 校正后结果；显著不等于因果。_", "_Group tests are exploratory; normality was not tested automatically; p-values are BH-FDR adjusted; significance is not causation._"))
+                ci_items = [t for t in tests if not t.get("skipped") and t.get("mean_difference_ci95")]
+                if ci_items:
+                    pieces = []
+                    for t in ci_items[:8]:
+                        ci = t.get("mean_difference_ci95") or [None, None]
+                        pieces.append(
+                            f"{t.get('column')}: {_fmt(t.get('mean_difference'))} "
+                            f"[{_fmt(ci[0])}, {_fmt(ci[1])}]"
+                        )
+                    more = "" if len(ci_items) <= 8 else _t(is_zh, f" 等 {len(ci_items)} 项", f" ({len(ci_items)} items)")
+                    lines.append(
+                        _t(
+                            is_zh,
+                            "- 两组均值差（第二组 − 第一组）及近似 95% CI：" + "；".join(pieces) + more + "。",
+                            "- Two-group mean differences (second - first) with approximate 95% CIs: " + "; ".join(pieces) + more + ".",
+                        )
+                    )
+                    lines.append("")
+                lines.append(_t(is_zh, "_分组检验为探索性；分组 Shapiro-Wilk 结果见 `stats.json` 的 `normality_checks`，p 值为 BH-FDR 校正后结果；显著不等于因果。_", "_Group tests are exploratory; per-group Shapiro-Wilk results are in `stats.json` under `normality_checks`; p-values are BH-FDR adjusted; significance is not causation._"))
                 lines.append("")
             else:
                 lines.append(_t(is_zh, "未执行分组检验（组数不足、组内样本过少或组数过多）。", "No group tests were run (fewer than two groups, groups too small, or too many levels)."))
@@ -388,10 +433,18 @@ def build_report(
         if tc:
             lines.append(f"### {labels['target_corr']}")
             lines.append("")
-            lines.append("| feature | n | Pearson r | p | p_fdr | Spearman rho |")
-            lines.append("|---|---:|---:|---:|---:|---:|")
-            for item in tc[:15]:
-                lines.append(f"| {item['feature']} | {item.get('n')} | {_fmt(item.get('pearson_r'))} | {_fmt_p(item.get('pearson_p'))} | {_fmt_p(item.get('pearson_p_fdr'))} | {_fmt(item.get('spearman_r'))} |")
+            if any(item.get("pearson_r_ci95") for item in tc):
+                lines.append("| feature | n | Pearson r (95% CI) | p | p_fdr | Spearman rho |")
+                lines.append("|---|---:|---:|---:|---:|---:|")
+                for item in tc[:15]:
+                    ci = item.get("pearson_r_ci95") or [None, None]
+                    r_text = f"{_fmt(item.get('pearson_r'))} [{_fmt(ci[0])}, {_fmt(ci[1])}]"
+                    lines.append(f"| {item['feature']} | {item.get('n')} | {r_text} | {_fmt_p(item.get('pearson_p'))} | {_fmt_p(item.get('pearson_p_fdr'))} | {_fmt(item.get('spearman_r'))} |")
+            else:
+                lines.append("| feature | n | Pearson r | p | p_fdr | Spearman rho |")
+                lines.append("|---|---:|---:|---:|---:|---:|")
+                for item in tc[:15]:
+                    lines.append(f"| {item['feature']} | {item.get('n')} | {_fmt(item.get('pearson_r'))} | {_fmt_p(item.get('pearson_p'))} | {_fmt_p(item.get('pearson_p_fdr'))} | {_fmt(item.get('spearman_r'))} |")
             lines.append("")
         pairs = corr.get("top_pairs")
         if pairs:
@@ -450,7 +503,7 @@ def build_report(
     lines.append(f"## {labels['uncertainty']}")
     lines.append("")
     lines.append(_t(is_zh, "- 本报告为通用 EDA 草稿；针对 `task.md` 的具体问题、阈值与业务口径仍待 Agent 逐项确认和补充。", "- This is a generic EDA draft; task-specific questions, thresholds and definitions in `task.md` still need to be confirmed and added by the Agent."))
-    lines.append(_t(is_zh, "- 未报告置信区间、测量误差模型或敏感性分析；研究结论需结合领域知识与额外验证。", "- Confidence intervals, measurement-error models and sensitivity analyses are not reported; research conclusions need domain knowledge and further validation."))
+    lines.append(_t(is_zh, "- 仅对两组均值差与 Pearson 相关给出近似 95% 置信区间；其余统计量、测量误差模型与敏感性分析仍不完整，结论需结合领域知识与额外验证。", "- Approximate 95% CIs are reported only for two-group mean differences and Pearson correlations; other statistics, measurement-error models and sensitivity analyses remain incomplete, so conclusions need domain knowledge and further validation."))
     lines.append(_t(is_zh, "- 异常值仅是 IQR 规则下的统计标记，不代表错误值；其处理规则需结合数据字典与研究设计。", "- IQR outliers are statistical flags, not proven errors; handling rules must consider the data dictionary and study design."))
     lines.append("")
     if citation:
@@ -479,7 +532,9 @@ def build_report(
             lines.append(f"| `{name}` | {role} | {_t(is_zh, '缺失', 'missing')} |")
     if provenance:
         lines.append("")
-        lines.append(_t(is_zh, f"- 运行 trace_id：`{provenance.get('trace_id')}`；命令：`{provenance.get('command')}`；开始时间：{provenance.get('started_at')}。", f"- trace_id: `{provenance.get('trace_id')}`; command: `{provenance.get('command')}`; started_at: {provenance.get('started_at')}."))
+        commands = provenance.get("commands") or []
+        command_text = commands[-1].get("command") if commands and isinstance(commands[-1], dict) else provenance.get("command")
+        lines.append(_t(is_zh, f"- 运行 trace_id：`{provenance.get('trace_id')}`；最近命令：`{command_text}`；开始时间：{provenance.get('started_at')}。", f"- trace_id: `{provenance.get('trace_id')}`; latest command: `{command_text}`; started_at: {provenance.get('started_at')}."))
         versions = provenance.get("versions", {})
         if versions:
             lines.append(_t(is_zh, "- 软件版本：", "- Software versions: ") + "; ".join(f"{k}={v}" for k, v in versions.items() if k != "cwd") + ".")

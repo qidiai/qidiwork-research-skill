@@ -18,13 +18,14 @@ import re
 from pathlib import Path
 from typing import Any
 
-from qidi_io import list_numeric_leaves, now_iso, read_json
+from qidi_io import list_numeric_leaves, now_iso, read_json, read_table, sha256_file
 from qidi_logging import get_logger
 
 LOG = get_logger("qidi.qa")
 
 REQUIRED_SECTIONS: dict[str, list[str]] = {
     "summary": ["摘要", "结论摘要", "执行摘要", "executive summary", "abstract", "summary"],
+    "task_answers": ["任务回答", "任务问题回答", "问题回答", "task answers", "task-specific answers"],
     "methods": ["数据与方法", "数据和方法", "方法", "data and methods", "methods", "methodology"],
     "data_quality": ["数据质量", "质量", "data quality"],
     "results": ["结果", "分析结果", "results", "findings"],
@@ -33,11 +34,27 @@ REQUIRED_SECTIONS: dict[str, list[str]] = {
     "limitations": ["异常与限制", "异常说明", "限制", "局限", "limitations", "anomalies"],
     "uncertainty": ["不确定性", "uncertainty"],
 }
+DRAFT_MARKERS = (
+    "自动 EDA 草稿",
+    "通用 EDA 草稿",
+    "任务特定结论需结合",
+    "Automatic EDA draft",
+    "generic EDA draft",
+    "task-specific conclusions must be added after reading",
+    "This report was generated from evidence artifacts",
+)
+TASK_ANSWER_DRAFT_MARKERS = (
+    "任务回答草稿",
+    "本节尚未回答",
+    "Task-answer draft",
+    "has not yet answered the specific questions",
+)
 PLACEHOLDER_RE = re.compile(r"\b(?:TODO|TBD|FIXME|XXX)\b|待补|待填|待确认|占位符?|lorem ipsum", re.IGNORECASE)
 NUM_RE = re.compile(r"(?<![\w.])-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?%?")
 ISO_DATETIME_RE = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:[+-]\d{2}:\d{2})?")
 SEMVER_RE = re.compile(r"\b\d+\.\d+\.\d+\b")
 HEADING_RE = re.compile(r"^\s{0,3}#{1,6}\s+(.+?)\s*$", re.MULTILINE)
+HEADING_LINE_RE = re.compile(r"^\s{0,3}(#{1,6})\s+(.+?)\s*$")
 IMAGE_RE = re.compile(r"!\[[^\]]*\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
 LINK_RE = re.compile(r"\]\(([^)]+)\)")
 CODE_BLOCK_RE = re.compile(r"```.*?```", re.DOTALL)
@@ -59,6 +76,23 @@ def _load(path: Path) -> dict[str, Any] | None:
 
 def _headings(text: str) -> list[str]:
     return [m.group(1).strip().lower() for m in HEADING_RE.finditer(text)]
+
+
+def _section_body(text: str, patterns: list[str]) -> str | None:
+    """Return the body under the first heading matching any pattern."""
+
+    active_level: int | None = None
+    body: list[str] = []
+    for line in text.splitlines():
+        match = HEADING_LINE_RE.match(line)
+        if active_level is None:
+            if match and any(pattern.lower() in match.group(2).lower() for pattern in patterns):
+                active_level = len(match.group(1))
+            continue
+        if match and len(match.group(1)) <= active_level:
+            break
+        body.append(line)
+    return "\n".join(body) if active_level is not None else None
 
 
 def _check_sections(text: str) -> dict[str, Any]:
@@ -128,7 +162,7 @@ def _trace_numbers(text: str, evidence: list[float]) -> dict[str, Any]:
     stripped = _strip_for_numbers(text)
     unmatched: list[dict[str, Any]] = []
     checked = 0
-    methodological_constants = {0.05, 0.95, 1.5, 30.0, 100.0, 1000.0}  # alpha, IQR multiplier, n<30 heuristic, unit bases
+    methodological_constants = {0.05, 0.95, 1.5, 30.0, 95.0, 100.0, 1000.0, 5000.0}  # alpha, confidence level, IQR multiplier, n<30/Shapiro limit heuristics, unit bases
     for match in NUM_RE.finditer(stripped):
         token = match.group(0)
         raw = token.rstrip("%")
@@ -167,6 +201,68 @@ def _check_placeholders(text: str) -> dict[str, Any]:
     return {"id": "placeholders", "status": status, "detail": "no placeholder tokens" if not matches else f"{len(matches)} placeholder token(s) found", "evidence": {"matches": matches[:20]}}
 
 
+def _check_task_completion(text: str) -> dict[str, Any]:
+    """Warn while the report still says it is a generic draft without answers."""
+
+    body = _section_body(text, REQUIRED_SECTIONS["task_answers"])
+    if body is None:
+        return {
+            "id": "task_completion",
+            "status": "fail",
+            "detail": "missing task-answer section; add '## 任务回答' or '## Task answers'",
+            "evidence": {},
+        }
+    lower_text = text.lower()
+    lower_body = body.lower()
+    draft_hits = [marker for marker in DRAFT_MARKERS if marker.lower() in lower_text]
+    answer_hits = [marker for marker in TASK_ANSWER_DRAFT_MARKERS if marker.lower() in lower_body]
+    compact = re.sub(r"[\s#>*_`|\-:]+", "", body)
+    issues: list[str] = []
+    if draft_hits:
+        issues.append("report still contains generic-draft markers")
+    if answer_hits:
+        issues.append("task-answer section is still the draft placeholder")
+    if len(compact) < 20:
+        issues.append("task-answer section has too little content")
+    if issues:
+        return {
+            "id": "task_completion",
+            "status": "warn",
+            "detail": "task answers are not final: " + "; ".join(issues),
+            "evidence": {
+                "draft_markers": draft_hits,
+                "answer_draft_markers": answer_hits,
+                "answer_chars": len(compact),
+            },
+        }
+    return {
+        "id": "task_completion",
+        "status": "pass",
+        "detail": "task answers are present and the report no longer contains draft markers",
+        "evidence": {"answer_chars": len(compact)},
+    }
+
+
+def _check_content_substance(text: str) -> dict[str, Any]:
+    """Reject reports whose Summary/Results/Task answers are only empty headings."""
+
+    too_short: list[dict[str, Any]] = []
+    for key in ("summary", "task_answers", "results"):
+        body = _section_body(text, REQUIRED_SECTIONS[key])
+        if body is None:
+            continue  # required_sections reports the missing heading
+        compact = re.sub(r"[\s#>*_`|\-:]+", "", body)
+        if len(compact) < 20:
+            too_short.append({"section": key, "chars": len(compact)})
+    status = "fail" if too_short else "pass"
+    return {
+        "id": "content_substance",
+        "status": status,
+        "detail": "summary/task answers/results contain substantive text" if not too_short else f"section(s) too short or empty: {too_short}",
+        "evidence": {"too_short": too_short},
+    }
+
+
 def _check_figures(text: str, run: Path, figures: dict[str, Any] | None) -> dict[str, Any]:
     refs = IMAGE_RE.findall(text)
     registered = {str(item.get("path")): item for item in (figures or {}).get("figures", [])}
@@ -175,8 +271,13 @@ def _check_figures(text: str, run: Path, figures: dict[str, Any] | None) -> dict
     for ref in refs:
         if re.match(r"^[a-z]+://", ref):
             continue
-        target = (run / ref).resolve()
-        if not target.exists():
+        try:
+            target = (run / ref).resolve()
+            target.relative_to(run.resolve())
+            inside_run = True
+        except (OSError, ValueError):
+            inside_run = False
+        if not inside_run or not target.exists():
             missing.append(ref)
         if ref not in registered:
             unregistered.append(ref)
@@ -198,7 +299,19 @@ def _check_figures(text: str, run: Path, figures: dict[str, Any] | None) -> dict
 def _check_evidence_files(run: Path, figures: dict[str, Any] | None) -> dict[str, Any]:
     missing = [name for name in REQUIRED_EVIDENCE if not (run / name).exists()]
     optional_missing = [name for name in ["cleaning_log.json", "figures.json"] if not (run / name).exists()]
-    missing_figures = [item.get("path") for item in (figures or {}).get("figures", []) if item.get("path") and not (run / str(item["path"])).exists()]
+    missing_figures: list[Any] = []
+    for item in (figures or {}).get("figures", []):
+        rel = item.get("path")
+        if not rel:
+            continue
+        try:
+            target = (run / str(rel)).resolve()
+            target.relative_to(run.resolve())
+            inside_run = True
+        except (OSError, ValueError):
+            inside_run = False
+        if not inside_run or not target.exists():
+            missing_figures.append(rel)
     status = "fail" if missing or missing_figures else ("warn" if optional_missing else "pass")
     return {
         "id": "evidence_files",
@@ -217,31 +330,98 @@ def _check_status_and_uncertainty(text: str, run: Path) -> dict[str, Any]:
     return {"id": "status_disclosure", "status": "pass", "detail": f"result status={status}; uncertainty/limitation disclosure found" if uncertainty_ok else f"result status={status}; no failure state to disclose", "evidence": {"status": status}}
 
 
+def _resolve_evidence_path(run: Path, value: Any) -> Path | None:
+    """Resolve a path recorded in evidence, preferring the run directory."""
+
+    if not value:
+        return None
+    raw = Path(str(value))
+    candidates = [raw] if raw.is_absolute() else [run / raw, Path.cwd() / raw, raw]
+    for candidate in candidates:
+        try:
+            if candidate.exists() and candidate.is_file():
+                return candidate.resolve()
+        except OSError:
+            continue
+    return None
+
+
 def _check_hashes(run: Path, profile: dict[str, Any] | None, provenance: dict[str, Any] | None, cleaning: dict[str, Any] | None) -> dict[str, Any]:
+    """Verify the evidence chain input -> profile/cleaning -> stats -> cleaned.csv.
+
+    A data change after a successful run (for example re-running ``clean`` but
+    not ``stats``) must not leave stale numbers eligible for ``success``.
+    Hash mismatches are blocking failures, not soft warnings.
+    """
+
     issues: list[str] = []
-    if profile and provenance:
-        psha = str((provenance.get("input") or {}).get("sha256") or "")
-        dsha = str((profile.get("dataset") or {}).get("sha256") or "")
-        if psha and dsha and psha != dsha:
-            issues.append(f"provenance input sha256 != profile dataset sha256 ({psha[:12]} vs {dsha[:12]})")
+    stats = _load(run / "stats.json")
+    psha = str(((provenance or {}).get("input") or {}).get("sha256") or "")
+    dsha = str(((profile or {}).get("dataset") or {}).get("sha256") or "")
+    if psha and dsha and psha != dsha:
+        issues.append(f"provenance input sha256 != profile dataset sha256 ({psha[:12]} vs {dsha[:12]})")
+    expected_input_sha = psha or dsha
+
+    if cleaning and expected_input_sha:
+        csha = str(cleaning.get("input_sha256") or "")
+        if csha and csha != expected_input_sha:
+            issues.append(f"cleaning input_sha256 != profile/provenance input sha256 ({csha[:12]} vs {expected_input_sha[:12]})")
+    if stats and expected_input_sha:
+        ssha = str((stats.get("dataset") or {}).get("input_sha256") or "")
+        if ssha and ssha != expected_input_sha:
+            issues.append(f"stats input_sha256 != profile/provenance input sha256 ({ssha[:12]} vs {expected_input_sha[:12]})")
+
+    input_path = _resolve_evidence_path(run, ((provenance or {}).get("input") or {}).get("path"))
+    if input_path is not None and expected_input_sha:
+        actual_input = sha256_file(input_path)
+        if actual_input != expected_input_sha:
+            issues.append(f"input file sha256 changed since profile: expected {expected_input_sha[:12]}, actual {actual_input[:12]}")
+
+    cleaned_path = run / "cleaned.csv"
     if cleaning:
-        out = cleaning.get("output_path")
-        expected = cleaning.get("output_sha256")
-        if out and expected:
-            path = Path(out)
-            if path.exists():
-                from qidi_io import sha256_file
+        expected_output = str(cleaning.get("output_sha256") or "")
+        if expected_output:
+            target = cleaned_path if cleaned_path.exists() else _resolve_evidence_path(run, cleaning.get("output_path"))
+            if target is None:
+                issues.append("cleaned.csv not found for the recorded cleaning_log output hash")
+            else:
+                actual_output = sha256_file(target)
+                if actual_output != expected_output:
+                    issues.append(f"cleaned.csv sha256 mismatch: expected {expected_output[:12]}, actual {actual_output[:12]}")
 
-                actual = sha256_file(path)
-                if actual != expected:
-                    issues.append(f"cleaned.csv sha256 mismatch: expected {expected[:12]}, actual {actual[:12]}")
-            elif (run / "cleaned.csv").exists():
-                from qidi_io import sha256_file
+    if stats:
+        ds = stats.get("dataset") or {}
+        expected_analysis = str(ds.get("analysis_sha256") or "")
+        if not expected_analysis:
+            issues.append("stats.json is missing dataset.analysis_sha256")
+        else:
+            target = cleaned_path if cleaned_path.exists() else _resolve_evidence_path(run, ds.get("analysis_path"))
+            if target is None:
+                issues.append("analysis artifact referenced by stats.json was not found")
+            else:
+                actual_analysis = sha256_file(target)
+                if actual_analysis != expected_analysis:
+                    issues.append(
+                        f"stats analysis_sha256 mismatch: stats used {expected_analysis[:12]}, current analysis artifact is {actual_analysis[:12]}; re-run stats (and report/qa) after cleaning"
+                    )
+                elif cleaned_path.exists() and target == cleaned_path.resolve():
+                    shape = stats.get("shape") or {}
+                    try:
+                        frame, _meta = read_table(cleaned_path)
+                        actual_shape = (int(len(frame)), int(frame.shape[1]))
+                        expected_shape = (shape.get("n_rows"), shape.get("n_columns"))
+                        if shape and actual_shape != expected_shape:
+                            issues.append(f"stats shape mismatch: stats says {expected_shape}, cleaned.csv is {actual_shape}")
+                    except Exception as exc:  # noqa: BLE001
+                        issues.append(f"could not verify stats shape against cleaned.csv: {type(exc).__name__}: {exc}")
 
-                actual = sha256_file(run / "cleaned.csv")
-                if actual != expected:
-                    issues.append(f"cleaned.csv sha256 mismatch: expected {expected[:12]}, actual {actual[:12]}")
-    return {"id": "hash_consistency", "status": "pass" if not issues else "warn", "detail": "input/output hashes consistent" if not issues else "; ".join(issues), "evidence": {"issues": issues}}
+    status = "pass" if not issues else "fail"
+    return {
+        "id": "hash_consistency",
+        "status": status,
+        "detail": "input -> cleaning -> stats -> cleaned.csv hash chain consistent" if not issues else "; ".join(issues),
+        "evidence": {"issues": issues, "stats_checked": stats is not None},
+    }
 
 
 def check_report(
@@ -264,6 +444,7 @@ def check_report(
             "summary": {"pass": 0, "warn": 0, "fail": 1},
             "checks": [{"id": "report_exists", "status": "fail", "detail": f"report not found: {report}", "evidence": {}}],
             "warnings": ["report missing"],
+            "failed": ["report_exists: report missing"],
         }
         return result
     text = report.read_text(encoding="utf-8")
@@ -276,6 +457,8 @@ def check_report(
     checks = [
         _check_sections(text),
         _check_placeholders(text),
+        _check_content_substance(text),
+        _check_task_completion(text),
         _check_figures(text, run, figures),
         _check_evidence_files(run, figures),
         _check_hashes(run, profile, provenance, cleaning),
@@ -284,10 +467,11 @@ def check_report(
     ]
     if not stats:
         checks.append({"id": "stats_available", "status": "fail", "detail": "stats.json is missing or unreadable", "evidence": {}})
-    counts = {"pass": sum(1 for c in checks if c["status"] == "pass"), "warn": sum(1 for c in checks if c["status"] == "warn"), "fail": sum(1 for c in checks if c["status"] == "fail")}
     if strict:
-        counts["fail"] += counts["warn"]
-        counts["warn"] = 0
+        for check in checks:
+            if check.get("status") == "warn":
+                check["status"] = "fail"
+    counts = {"pass": sum(1 for c in checks if c["status"] == "pass"), "warn": sum(1 for c in checks if c["status"] == "warn"), "fail": sum(1 for c in checks if c["status"] == "fail")}
     passed = counts["fail"] == 0
     warnings = [f"{c['id']}: {c['detail']}" for c in checks if c["status"] == "warn"]
     failed = [f"{c['id']}: {c['detail']}" for c in checks if c["status"] == "fail"]

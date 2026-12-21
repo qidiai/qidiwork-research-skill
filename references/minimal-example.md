@@ -42,7 +42,7 @@ python scripts/analyze.py pipeline \
 {
   "case_id": "minimal_example",
   "status": "partial",
-  "summary": {"n_rows": 12, "n_columns": 4, "language": "zh", "report": "report.md", "qa_passed": true},
+  "summary": {"n_rows": 12, "n_columns": 4, "raw_n_rows": 12, "raw_n_columns": 4, "language": "zh", "report": "report.md", "qa_passed": true},
   "results": {
     "parameters": {"target": "value", "group": "group", "alpha": 0.05},
     "headline": {
@@ -57,19 +57,19 @@ python scripts/analyze.py pipeline \
       "top_target_correlations": [{"feature": "score", "n": 12, "pearson_r": 0.995}]
     }
   },
-  "qa": {"passed": true, "summary": {"pass": 7, "warn": 0, "fail": 0}},
+  "qa": {"passed": true, "summary": {"pass": 8, "warn": 1, "fail": 0}},
   "uncertainty": {"level": "exploratory", "note": "Group tests and correlations are exploratory; no causal claim is made. ..."}
 }
 ```
 
 `report.md` 会报告：`control` n=6，`value` 均值 11.133（SD 0.739）；`treatment` n=6，均值 13.117（SD 0.564）；Welch t = -5.226，p_fdr = 0.000483，Cohen's d = 3.017（示例数据仅为演示，n 很小，不作为研究结论）。
-`qa_report.json` 为 `passed=true`（7 pass / 0 warn / 0 fail）；`status=partial` 是因为它只完成通用 EDA，还没有任务特定的研究结论（正式使用时由 Agent 按 task.md 补完后再 `assemble --status success`）。
+`qa_report.json` 为 `passed=true`（8 pass / 1 warn / 0 fail；唯一 warn 是 `task_completion`，提示还是草稿）；`status=partial` 是因为它只完成通用 EDA，还没有任务特定的研究结论。正式使用时由 Agent 按 task.md 填写「任务回答」、清理草稿标记，再通过 `qa --strict` 与 `assemble --status success`。
 
 ## 4. 如何按任务修改
 
 1. 将 `templates/minimal_example.csv` 换成真实输入（CSV 或 SQLite；SQLite 加 `--table`）。
 2. 改 `task.md` 相关问题、target/group、单位和语言；不要照搬本示例的参数。
 3. 依据 `profile` 判断是否需要清洗，写自己的清洗配置；不要照搬示例（示例是 0 步清洗）。
-4. 按 `SKILL.md` 第 2–3 节补任务特定分析、报告与 QA，最后 `assemble --status success`，并按 `/input/case.json` 的 `output_contract` 合并 result 字段。
+4. 按 `SKILL.md` 第 3–5 节补任务特定分析、填写「任务回答」与 QA，最后通过 `qa --strict` 与 `assemble --status success`，并按 `/input/case.json` 的 `output_contract` 补齐 result 字段。
 
 > 示意输出不是正式评分或白板对照结果；本 Skill 的三组增益需按 `SUBMISSION.md` 的对照协议实测后填写。

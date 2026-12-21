@@ -120,6 +120,21 @@ def test_cleaning_rejects_unknown_op_and_missing_column():
         clean_dataframe(_messy_df(), {"steps": [{"op": "drop_columns", "columns": []}]})
 
 
+def test_coerce_numeric_always_assigns_numeric_dtype():
+    df = pd.DataFrame({"value": ["1", "2", "3"]})
+    cleaned, log = clean_dataframe(df, {"steps": [{"op": "coerce_numeric", "columns": ["value"]}]})
+    assert pd.api.types.is_numeric_dtype(cleaned["value"])
+    assert cleaned["value"].tolist() == [1, 2, 3]
+    assert log["steps"][0]["cells_changed"] == 3
+
+    with_bad = pd.DataFrame({"value": ["1", "2", "bad"]})
+    cleaned2, log2 = clean_dataframe(with_bad, {"steps": [{"op": "coerce_numeric", "columns": ["value"]}]})
+    assert pd.api.types.is_numeric_dtype(cleaned2["value"])
+    assert cleaned2["value"].isna().sum() == 1
+    assert log2["steps"][0]["cells_changed"] == 3
+    assert log2["warnings"]
+
+
 def test_drop_missing_and_flag_outliers_zero_iqr():
     df = pd.DataFrame({"a": [1.0, None, 3.0], "b": [2, 2, 2]})
     cleaned, log = clean_dataframe(df, {"steps": [{"op": "drop_missing", "columns": ["a"], "how": "any"}, {"op": "flag_outliers", "columns": ["b"], "method": "iqr"}]})

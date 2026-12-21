@@ -2,6 +2,47 @@
 
 按时间倒序记录。格式：日期 / 变更 / 原因 / 验证。
 
+## 2026-12-18 — v0.2.0：按群反馈做自我审计并补齐首轮/收尾门槛
+
+**审计依据**：重读群里 44 项作品反馈与近两日公告后，先做只读自我审计（独立子 agent + 本机代码/文档/封装核对，基线 38 passed），再按 P0→P1 修复。完整审计记录见 `docs/AUDIT-2026-12-18.md`。
+
+### 修复（P0）
+
+- **首轮找不到输入 / 必填参数过多** → 新增 `scripts/input_discovery.py` 与 `discover` 子命令；`profile`/`pipeline` 的 `--input`、`--id`、`--out` 改为可选。自动查 `--input-dir`/`QIDI_INPUT_DIR`/`/input`/`./input`；`case.json` 输入类引用优先；唯一候选自动选，多候选无引用明确列候选报错；SQLite 单表自动选、多表报错。验证：`tests/test_discovery.py` 5 项 + 全量 54 passed。
+- **通用 EDA 草稿可被当成 success / QA 可绕过** → 新增 `task_answers` 必需章节、`task_completion` 与 `content_substance` 检查；`assemble` 每次按当前报告重新跑 QA，`--status success` 自动严格 QA，任何 warning/fail、任务回答草稿/过短、报告在 QA 后被改、缺失 QA 或契约必填顶层字段缺失都会降级 `partial` 并返回 2。`pipeline --status success` 同样受门槛约束。验证：`test_cli_and_qa.py` 新增草稿阻断、删除 QA、追加伪造数字、骨架报告、契约字段保留等测试。
+- **`coerce_numeric` 静默不写回** → 对数字文本 object 列始终赋值为 numeric dtype；`cells_changed` 记录所有被转换的非空单元格。验证：`test_coerce_numeric_always_assigns_numeric_dtype`。
+- **报告/结果数值不一致** → 报告不显著摘要使用实际 `alpha`；结果 `summary.n_rows/n_columns` 改为分析样本（清洗后），新增 `raw_n_rows/raw_n_columns`；报告“最近命令”读取 provenance 最新一条命令，不再显示 None。验证：`test_report_uses_actual_alpha_and_latest_command`、messy demo 断言 26×4→24×5。
+- **打包/README 不可移植且口径冲突** → README 重写为 POSIX/通用命令与相对 clone 指令；SKILL 明确实际提交包包含哪些文件；builder 对必需文件、GitHub URL、本机盘符路径、Windows 专用启动器做硬校验；manifest note 动态说明真实仓库 URL。验证：`tests/test_build_package.py` + 重新构建 `dist/skill_manifest.json`。
+
+### 修复（P1）
+
+- **统计自检**：分组检验新增 Shapiro-Wilk（3≤n≤5000，附 `normality_checks`/`normality_warning`，不显著不证明正态）、两组均值差近似 95% CI、目标 Pearson r 的 Fisher z 95% CI；校验 `0<alpha<1`。报告方法/限制/不确定性同步更新。
+- **自动 group 提示兑现**：未传 group 时使用 profile 的 `candidate_groups` 首个候选（仍需对照 task.md 核实）；未传 target 仍用候选提示。
+- **严格 QA 计数**：`--strict` 将 warn 就地转为 fail，`failed`/计数一致；缺失报告也返回 `failed` 列表；`numeric_traceability` 未匹配数字在严格模式阻断。
+- **自定义报告名保持**：`report --report-name` 的命名由 provenance 记录；`qa`/`assemble` 沿用实际报告名，evidence/summary 正确引用。
+- **SQLite 只读 SQL**：连接 `mode=ro` + `PRAGMA query_only=ON`，`--sql` 仅接受 SELECT/WITH；回归测试覆盖 ATTACH/DELETE 拒绝。
+- **Token/依赖**：SKILL.md 重写压缩（不再整篇读 JSON/源码，改为 report.md + 定点查询 + 按需 references）；`pytest`/`xlrd` 移至 `requirements-dev.txt`；提示 `stats.json` 含矩阵、勿全量读取。
+- **示例可移植**：`examples/run_demos.py` 用相对输入/输出/日志，重跑后不再把本机盘符写进 report/summary 路径（`provenance.cwd` 为环境事实保留）。
+- **测试质量**：替换 `p_value_fdr` 恒真断言；新增严格 QA/契约/输入发现/SQLite 只读/打包卫生回归。
+
+### 复审追加修复（修改后独立复审）
+
+- **阻塞：重新 clean 后不重算 stats 仍可 success** → `hash_consistency` 由 warn 升级为 fail；`_check_hashes` 现在核对 input → profile/cleaning → stats → 当前 cleaned.csv 的哈希（含 `stats.dataset.analysis_sha256`）以及 stats.shape 与 cleaned.csv 行列数。`test_success_gate_rechecks_report_and_missing_qa_cannot_bypass` 追加端到端复现：成功后 drop_columns 清洗、不重跑 stats → `assemble --status success` 返回 2，result=partial，hash_consistency=fail。
+- **图引用/证据路径越出 run 目录** → `_check_figures`、`_check_evidence_files` 与 `_artifact_evidence` 强制路径位于 run_dir 内；对 `../outside.png` 回归断言 figure_references=fail。
+- **SKILL 引用包内不存在的构建入口** → 改为说明构建脚本与 manifest 在源码仓库、不在交付文本包内。
+- 仍保留并在 KNOWN-ISSUES 披露：numeric_traceability 为出现检查（≤12 小整数豁免）、旧 run 目录不自动清理、真实官方契约未测。
+
+### 文档
+
+- 更新：`README.md`、`SKILL.md`、`SUBMISSION.md`、`docs/DESIGN.md`、`docs/REQUIREMENTS.md`、`docs/KNOWN-ISSUES.md`、`references/contracts.md`、`references/report-checklist.md`、`references/minimal-example.md`；新增 `docs/AUDIT-2026-12-18.md`、`requirements-dev.txt`。
+
+### 验证
+
+- `python -m pytest tests -q` → **54 passed**（2026-12-18，本地 Python 3.12）。
+- `python examples/run_demos.py` → 5 个 demo 全部 `ALL_OK`：退出码 0，QA `passed=true`（8 pass / 1 warn / 0 fail；warn 为 pipeline 草稿的 `task_completion`），`result.status=partial`。
+- `python scripts/build_skill_package.py` → `dist/qidiwork-research-analysis-skill/` **32 files，约 0.37 MB**（精确值见 `dist/skill_manifest.json`）；manifest 的必需文件、UTF-8、无符号链接、无本机绝对路径、无 Windows 专用启动器检查全部通过；从干净临时副本以 dist 包 smoke 运行 `discover` + `pipeline` 成功。
+- 仍需真实官方 `case.json`/Harness 实测、三组基线；详见 `docs/KNOWN-ISSUES.md`。
+
 ## 2026-12-17 — 公开 GitHub 发布
 
 - **Token Plan 到账**：用户于 12-17 确认收到官方 999 元 Token Plan；SUBMISSION/KNOWN-ISSUES 同步“待配置网关与固定案例后跑三组对照”，仍未填写任何基线数字。

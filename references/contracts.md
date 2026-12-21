@@ -4,12 +4,12 @@
 
 ## 1. 输入
 
-`profile`/`pipeline` 的 `--input` 支持：
+`profile`/`pipeline` 支持省略 `--input`（或传 `--input auto`）自动发现输入：优先显式文件，其次 `--input-dir` / `QIDI_INPUT_DIR` / `/input` / `./input`。`case.json` 的输入类路径引用优先；唯一候选自动选中；多候选且无引用时报错并列出候选。`--id` 省略时取 `case_id` 或数据文件名；`--out` 省略时依次取 `/app/output`、`/app/work/<id>`、`./runs/<id>`。`discover` 只输出输入与契约摘要。支持的数据格式：
 
 - `.csv` / `.tsv`：UTF-8（含 BOM）优先，回退 utf-8、gb18030、latin-1。
 - `.json`（记录数组或列字典）、`.jsonl` / `.ndjson`。
-- `.sqlite` / `.sqlite3` / `.db`：只读打开。数据库只有一个用户表时可省略 `--table`；多表必须 `--table`，未知表会报错并列出可用表。`--sql` 可执行只读 SELECT（与 `--table` 二选一）。
-- `.xlsx` / `.xls`：需安装对应 pandas 引擎（未列入 v0.1 验收）。
+- `.sqlite` / `.sqlite3` / `.db`：以只读模式打开并设置 `PRAGMA query_only=ON`。数据库只有一个用户表时可省略 `--table`；多表必须 `--table`，未知表会报错并列出可用表。`--sql` 仅接受 `SELECT` / `WITH` 只读查询（与 `--table` 二选一）。
+- `.xlsx` / `.xls`：需安装对应 pandas 引擎（未列入当前核心验收）。
 
 `--out` / `--run-dir` 保存全部产物。**新输入用新 run 目录**，避免上一次的 stats/report 残留造成证据不一致。
 
@@ -68,7 +68,7 @@
 }
 ```
 
-- `cells_changed` 表示该步直接改动的单元格数（去重/删行另由 `rows_changed`/`detail.removed` 描述；`coerce_numeric` 仅统计无法解析而变缺失的单元格，类型整体转换不重复计数）。
+- `cells_changed` 表示该步直接改动的单元格数（去重/删行另由 `rows_changed`/`detail.removed` 描述；`coerce_numeric` 对非数值 dtype 统计所有被转换的非空单元格，包含无法解析而变缺失的个例）。
 - 默认零步骤也写 log，`cleaned.csv` 是输入副本（BOM 可能不同，内容等价；哈希以 `cleaning_log.output_sha256` 为准）。
 - 失败步骤直接抛 `CleaningError`，不会写“成功”的日志。未知 op、缺列、无效参数必须修正后重跑。
 
@@ -90,19 +90,21 @@
      "statistic": 1180.16, "p_value": 2.857e-91, "p_value_fdr": 1.143e-90,
      "effect_size_name": "eta_squared", "effect_size": 0.941,
      "levene_statistic": 0.0, "levene_p_value": 0.0, "kruskal_statistic": 0.0, "kruskal_p_value": 0.0,
+     "normality_checks": [{"group": "setosa", "n": 50, "method": "shapiro_wilk", "statistic": 0.97, "p_value": 0.2}],
      "alpha": 0.05, "significant_after_fdr": true,
-     "assumptions": ["exploratory; normality not tested automatically"]}
+     "assumptions": ["exploratory; per-group Shapiro-Wilk checks are reported when 3<=n<=5000; tests assume approximate normality or adequate sample size"]}
   ],
-  "correlations": {"pearson_matrix": {}, "spearman_matrix": {}, "top_pairs": [{"a": "...", "b": "...", "pearson_r": 0.0, "spearman_r": 0.0, "n_pairwise": 150}], "target_correlations": [{"feature": "...", "n": 150, "pearson_r": 0.0, "pearson_p": 0.0, "pearson_p_fdr": 0.0, "spearman_r": 0.0, "spearman_p": 0.0}]},
+  "correlations": {"pearson_matrix": {}, "spearman_matrix": {}, "top_pairs": [{"a": "...", "b": "...", "pearson_r": 0.0, "spearman_r": 0.0, "n_pairwise": 150}], "target_correlations": [{"feature": "...", "n": 150, "pearson_r": 0.0, "pearson_r_ci95": [0.0, 0.0], "pearson_p": 0.0, "pearson_p_fdr": 0.0, "spearman_r": 0.0, "spearman_p": 0.0}]},
   "warnings": [], "assumptions": [], "notes": {}
 }
 ```
 
-- 两组：`test="welch_t"`，`effect_size_name="cohen_d"`（pooled SD，差值 = 第二组均值 − 第一组均值；组按字符串排序后确定第一/第二）；`df` 为 Welch 自由度。
+- 两组：`test="welch_t"`，`effect_size_name="cohen_d"`（pooled SD，差值 = 第二组均值 − 第一组均值；组按字符串排序后确定第一/第二）；`df` 为 Welch 自由度；`mean_difference_ci95` 为近似 95% CI（Welch 自由度 + t 临界值，不做多重性校正）。
 - 三组及以上：`test="one_way_anova"`，`effect_size_name="eta_squared"`（SS_between / SS_total）。
 - 组内 n<2、组数<2、所有组零方差、组数>12 → `skipped=true` 并写 `reason`；不会伪报检验。
-- 每组检验若有效，附 Levene（中位数中心）与 Kruskal-Wallis 参考值（失败时写 `*_warning`）。
-- 所有主检验的 p 值经 BH-FDR；`significant_after_fdr = p_fdr < alpha`。正态性不自动检验；小样本 n<30 给 warning。
+- 每组检验若有效，附 Levene（中位数中心）、Kruskal-Wallis 参考值与分组 Shapiro-Wilk（3≤n≤5000；n<3、n>5000 或常量组标为 `not_tested` 及原因；失败时写 `*_warning`/`reason`）。至少一组 p<alpha 时写 `normality_warning` 与外层 warning；不显著不等于证明正态。
+- 所有主检验的 p 值经 BH-FDR；`significant_after_fdr = p_fdr < alpha`。小样本 n<30 给 warning；`alpha` 必须满足 0<alpha<1。
+- `target_correlations[].pearson_r_ci95` 为 Fisher z 近似 95% CI（n>3 且 |r|<1），不做多重性校正。
 - 以 `_outlier_iqr`/`_outlier_zscore` 结尾的列不参与数值摘要、检验与相关，避免衍生 flag 污染结果。
 - `target` 仅当为数值时计算 `target_correlations`；分类目标通常设为 `group`。
 
@@ -123,13 +125,13 @@
 ```json
 {"schema_version": "1.0", "generated_at": "...", "report": "...", "report_sha256": "...",
  "passed": true, "strict": false,
- "summary": {"pass": 7, "warn": 0, "fail": 0},
+ "summary": {"pass": 9, "warn": 0, "fail": 0},
  "checks": [{"id": "required_sections", "status": "pass|warn|fail", "detail": "...", "evidence": {}}],
  "warnings": [], "failed": [],
  "note": "pass=no blocking structural issue found; this gate does not prove scientific correctness."}
 ```
 
-检查项：`required_sections`, `placeholders`, `figure_references`, `evidence_files`, `hash_consistency`, `status_disclosure`, `numeric_traceability`, `stats_available`。缺失章节/占位符/缺失必需文件/缺失图片→fail；数字追溯/未登记图片/哈希不一致等→warn（strict 时当 fail）。`numeric_traceability` 将报告数字与 profile/stats/cleaning_log/figures/provenance 中的数值比较；不匹配可能来自派生数字、舍入或说明性阈值，需人工复核。
+检查项：`required_sections`, `placeholders`, `content_substance`, `task_completion`, `figure_references`, `evidence_files`, `hash_consistency`, `status_disclosure`, `numeric_traceability`, `stats_available`。缺失章节/占位符/摘要结果过短/缺失必需文件/缺失图片/证据哈希链不一致→fail；任务回答仍为草稿→warn；数字追溯/未登记图片→warn。`--strict` 会把 warn 直接改成 fail，并同步写入 `failed` 与计数。`hash_consistency` 核对 input → profile/cleaning → stats → 当前 cleaned.csv 的 SHA-256 与 stats shape；重新清洗后不重算 stats 会失败。`numeric_traceability` 将报告数字与 profile/stats/cleaning_log/figures/provenance 中的数值比较；不匹配可能来自派生数字、舍入或说明性阈值，需人工复核。
 
 ## 7. result.json（本 Skill 信封）
 
@@ -138,7 +140,7 @@
   "schema_version": "1.0", "case_id": "...", "generated_at": "...",
   "status": "success|partial|failed",
   "source": {"input": {"path": "...", "sha256": "...", "format": "...", "table": null, "n_rows": 0, "n_columns": 0}, "citation": "..."},
-  "summary": {"n_rows": 0, "n_columns": 0, "language": "zh", "report": "report.md", "qa_passed": true, "note": "..."},
+  "summary": {"n_rows": 0, "n_columns": 0, "raw_n_rows": 0, "raw_n_columns": 0, "language": "zh", "report": "report.md", "qa_passed": true, "note": "..."},
   "results": {"analysis_type": "exploratory_data_analysis", "parameters": {"target": null, "group": null, "alpha": 0.05}, "headline": {...}, "statistics_ref": "stats.json", "report_ref": "report.md"},
   "evidence": {"artifacts": {"profile.json": {"path": "profile.json", "role": "...", "sha256": "...", "bytes": 0}}, "provenance": "provenance.json", "cleaning_log": "cleaning_log.json", "report": "report.md", "qa_report": "qa_report.json"},
   "uncertainty": {"level": "exploratory", "assumptions": [], "warnings": [], "note": "..."},
@@ -150,8 +152,9 @@
 
 - `headline` 从数据自动提取：缺失单元格、重复行、清洗步数/删除行数、检验数量、FDR 显著项、Top 相关、目标/分组。它是摘要索引，不代替 `stats.json` 的完整结果。
 - `result.json` 不包含自己的哈希；`evidence.artifacts` 里不含 `result.json`。其他文件的哈希在 assemble 时计算。
-- `status` 与 `qa`：`success` 要求 QA 通过；若调用 `assemble --status success` 但 QA 未通过，会自动降级为 `partial` 并在日志/异常中说明。
-- 与玻尔 `output_contract` 合并时保留上述键，同时补齐契约要求；最终写到 `/app/output/result.json` 或题面指定位置。
+- `summary.n_rows/n_columns` 为清洗后的分析样本形状；`raw_n_rows/raw_n_columns` 为原始输入形状。两者不可混用。
+- `status` 与 `qa`：`assemble --status success` 会重跑严格 QA（`strict=true`）；报告改动、缺失 QA 都会重新检查。任何 warning/fail、缺失任务回答、报告仍含草稿标记或 output_contract 必填顶层字段缺失，都会降级 `partial` 并使 `assemble` 退出 2。
+- 与玻尔 `output_contract` 合并时保留上述键，同时补齐契约要求；已存在于旧 `result.json` 的契约必填顶层字段会在重新 assemble 时保留。最终写到 `/app/output/result.json` 或题面指定位置。
 
 ## 8. provenance.json
 
@@ -164,6 +167,7 @@
  "input": {"path": "...", "sha256": "...", "format": "...", "table": null, "n_rows": 0, "n_columns": 0},
  "parameters": {"dataset_id": "...", "target": null, "group": null, "alpha": 0.05},
  "clean_config": {"path": null, "sha256": null, "steps_executed": 0},
+ "discovery": {"input_root": "...", "task_file": "...", "case_file": "...", "case_id": "...", "selection": "case_reference", "output_contract": {...}},
  "citation": "..."}
 ```
 

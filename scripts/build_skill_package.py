@@ -9,6 +9,7 @@ no symlinks.  Tests, example datasets, run outputs and screenshots are excluded.
 
 from __future__ import annotations
 
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -25,7 +26,10 @@ MAX_FILES = 50
 MAX_FILE_BYTES = 500 * 1024
 MAX_TOTAL_BYTES = 2 * 1024 * 1024
 ROOT_FILES = ["SKILL.md", "README.md", "SUBMISSION.md", "GITHUB_URL.txt", "LICENSE", "THIRD_PARTY_NOTICES.md", "requirements.txt"]
+REQUIRED_FILES = [*ROOT_FILES, "scripts/analyze.py"]
 TEXT_SUFFIXES = {".md", ".py", ".json", ".txt", ".yml", ".yaml", ".csv"}
+LOCAL_DRIVE_PATH_RE = re.compile(r"(?<![A-Za-z0-9_])[A-Za-z]:[\\/][^\s`'\"<>)\]]+")
+WIN_LAUNCHER_RE = re.compile(r"\bpy\s+-3\b")
 
 
 def _select_files() -> list[Path]:
@@ -47,6 +51,13 @@ def _select_files() -> list[Path]:
 
 
 def validate(files: list[Path]) -> None:
+    present = {path.relative_to(ROOT).as_posix() for path in files}
+    missing_required = [name for name in REQUIRED_FILES if name not in present]
+    if missing_required:
+        raise ValueError(f"required file(s) missing from skill package: {missing_required}")
+    github_url = (ROOT / "GITHUB_URL.txt").read_text(encoding="utf-8").strip()
+    if not re.match(r"^https://github\.com/[^/\s]+/[^/\s]+/?$", github_url):
+        raise ValueError(f"GITHUB_URL.txt must contain a public GitHub repository URL, got: {github_url!r}")
     if len(files) > MAX_FILES:
         raise ValueError(f"skill package has {len(files)} files > {MAX_FILES}")
     total = 0
@@ -58,9 +69,15 @@ def validate(files: list[Path]) -> None:
             raise ValueError(f"non-text file not allowed: {path}")
         data = path.read_bytes()
         try:
-            data.decode("utf-8")
+            text = data.decode("utf-8")
         except UnicodeDecodeError as exc:
             raise ValueError(f"file is not valid UTF-8: {path}: {exc}") from exc
+        rel = path.relative_to(ROOT).as_posix()
+        drive_hits = LOCAL_DRIVE_PATH_RE.findall(text)
+        if drive_hits:
+            raise ValueError(f"local absolute path not allowed in skill package ({rel}): {drive_hits[:3]}")
+        if WIN_LAUNCHER_RE.search(text):
+            raise ValueError(f"Windows-only launcher not allowed in skill package ({rel}): use 'python'")
         if len(data) > MAX_FILE_BYTES:
             raise ValueError(f"file {path} is {len(data)} bytes > {MAX_FILE_BYTES}")
         total += len(data)
@@ -94,9 +111,12 @@ def build() -> dict:
             "total_bytes_ok": total <= MAX_TOTAL_BYTES,
             "all_utf8_text": True,
             "no_symlinks": True,
+            "required_files_present": True,
+            "no_local_absolute_paths": True,
+            "no_windows_only_launcher": True,
         },
         "files": manifest_files,
-        "note": "Text-only Skill submission bundle. Examples, tests, run outputs and PNG/PPT/PDF/ZIP files are excluded. GITHUB_URL.txt still needs the real public repository URL before submission.",
+        "note": "Text-only Skill submission bundle. Examples, tests, run outputs and PNG/PPT/PDF/ZIP files are excluded. Public repository URL is recorded in GITHUB_URL.txt.",
     }
     write_json(MANIFEST, manifest)
     LOG.info("built skill package dest=%s files=%d bytes=%d", DEST, len(manifest_files), total)
