@@ -45,6 +45,12 @@ def test_discover_prefers_case_reference_and_reports_contract(tmp_path: Path):
     text = format_discovery(result)
     assert "selected_data:" in text
     assert "required_fields: answer, status" in text
+    from input_discovery import _output_contract_summary
+
+    assert _output_contract_summary({"output_contract": {"required_fields": ["answer", "status"]}}, tmp_path)["required_fields"] == ["answer", "status"]
+    assert _output_contract_summary({"output_contract": {"fields": [{"name": "answer"}, {"key": "status"}]}}, tmp_path)["required_fields"] == ["answer", "status"]
+    assert _output_contract_summary({"output_contract": {"schema": {"properties": {"answer": {}, "status": {}}}}}, tmp_path)["required_fields"] == ["answer", "status"]
+    assert _output_contract_summary({"output_contract": {"answer": "答案", "status": "状态"}}, tmp_path)["required_fields"] == ["answer", "status"]
 
 
 def test_discover_ambiguous_candidates_raise_instead_of_guessing(tmp_path: Path):

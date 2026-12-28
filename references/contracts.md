@@ -133,6 +133,8 @@
 
 检查项：`required_sections`, `placeholders`, `content_substance`, `task_completion`, `figure_references`, `evidence_files`, `hash_consistency`, `status_disclosure`, `numeric_traceability`, `stats_available`。缺失章节/占位符/摘要结果过短/缺失必需文件/缺失图片/证据哈希链不一致→fail；任务回答仍为草稿→warn；数字追溯/未登记图片→warn。`--strict` 会把 warn 直接改成 fail，并同步写入 `failed` 与计数。`hash_consistency` 核对 input → profile/cleaning → stats → 当前 cleaned.csv 的 SHA-256 与 stats shape；重新清洗后不重算 stats 会失败。`numeric_traceability` 将报告数字与 profile/stats/cleaning_log/figures/provenance 中的数值比较；不匹配可能来自派生数字、舍入或说明性阈值，需人工复核。
 
+`output_contract` 可为字段名列表、`required_fields`、`fields`（字符串或对象）、`schema.properties`/`properties`、普通字段→说明对象；`discover` 归一化 `required_fields`，`assemble` 对顶层必填字段做门禁。额外字段可经 `assemble --extra-result fields.json` 深度合并；再次 `assemble` 会递归保留之前 `result.json` 中 Agent 添加的字段（内置计算键及 `status`/`qa`/`evidence`/`trace_id` 不允许被覆盖）。
+
 ## 7. result.json（本 Skill 信封）
 
 ```json

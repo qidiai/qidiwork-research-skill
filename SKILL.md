@@ -14,13 +14,15 @@ allowed-tools: Bash, Read, Write, Edit, Glob, Grep
 
 ## 0. 先发现输入，不要先问路径
 
+**官方环境：** 工作目录是 `/app/work`，Skill 安装在 `/skills/weekly-skill`。下面所有命令都用 Skill 的**绝对路径**，不要依赖当前目录，也不要假设 `scripts/analyze.py` 在 `/app/work` 下。本地仓库把 `/skills/weekly-skill/scripts/analyze.py` 换成 `scripts/analyze.py` 即可。
+
 玻尔环境通常挂载 `/input`（本地对应 `./input`）。先运行：
 
 ```bash
-python scripts/analyze.py discover
+python /skills/weekly-skill/scripts/analyze.py discover
 # 本地可指定目录 / 文件
-python scripts/analyze.py discover --input-dir <输入目录>
-python scripts/analyze.py discover --input <数据文件>
+python /skills/weekly-skill/scripts/analyze.py discover --input-dir <输入目录>
+python /skills/weekly-skill/scripts/analyze.py discover --input <数据文件>
 ```
 
 `discover` 只打印摘要：`task.md`、`case.json`、`case_id`、候选数据文件、选中的数据、SQLite 表、`output_contract` 字段摘要；不会把整篇任务或整份数据塞进上下文。
@@ -37,7 +39,7 @@ python scripts/analyze.py discover --input <数据文件>
 在玻尔环境里，`--input`、`--id`、`--out` 都可以省略：
 
 ```bash
-python scripts/analyze.py pipeline \
+python /skills/weekly-skill/scripts/analyze.py pipeline \
   --target <目标列或省略> \
   --group <分组列或省略> \
   --task-goal "<一句话任务目标>"
@@ -47,7 +49,7 @@ python scripts/analyze.py pipeline \
 - 本地显式示例：
 
 ```bash
-python scripts/analyze.py pipeline \
+python /skills/weekly-skill/scripts/analyze.py pipeline \
   --input examples/data/iris.csv \
   --out examples/runs/iris_demo \
   --target species
@@ -76,13 +78,13 @@ python -c "import json; d=json.load(open('<run_dir>/stats.json')); print([(t['co
 各子命令可加 `--log-dir logs --log-level INFO --trace-id <可选>`，默认日志 `logs/app-YYYYMMDD.log`。
 
 ```bash
-python scripts/analyze.py profile --input <数据> --out <run_dir> [--table <表>] [--sql "SELECT ..."]
-python scripts/analyze.py clean --run-dir <run_dir> [--config <清洗配置>]
-python scripts/analyze.py stats --run-dir <run_dir> --target <列> --group <列> [--alpha 0.05]
-python scripts/analyze.py figures --run-dir <run_dir> [--target <列>] [--group <列>]
-python scripts/analyze.py report --run-dir <run_dir> --language zh --task-goal "<目标>"
-python scripts/analyze.py qa --run-dir <run_dir> [--report <报告路径>] [--strict]
-python scripts/analyze.py assemble --run-dir <run_dir> --status partial|success|failed [--report-name <文件名>]
+python /skills/weekly-skill/scripts/analyze.py profile --input <数据> --out <run_dir> [--table <表>] [--sql "SELECT ..."]
+python /skills/weekly-skill/scripts/analyze.py clean --run-dir <run_dir> [--config <清洗配置>]
+python /skills/weekly-skill/scripts/analyze.py stats --run-dir <run_dir> --target <列> --group <列> [--alpha 0.05]
+python /skills/weekly-skill/scripts/analyze.py figures --run-dir <run_dir> [--target <列>] [--group <列>]
+python /skills/weekly-skill/scripts/analyze.py report --run-dir <run_dir> --language zh --task-goal "<目标>"
+python /skills/weekly-skill/scripts/analyze.py qa --run-dir <run_dir> [--report <报告路径>] [--strict]
+python /skills/weekly-skill/scripts/analyze.py assemble --run-dir <run_dir> --status partial|success|failed [--report-name <文件名>] [--extra-result <额外字段.json>]
 ```
 
 - **清洗**：默认零清洗。没有明确理由不要清洗；必须清洗时写显式 JSON 配置（参考 `templates/clean_config.example.json`）。每步记录 `rows_before/after`、`cells_changed`、`columns_affected`、`detail`；未知 op / 缺列直接报错。缺失机制、异常值、填补或删除理由写进报告。`coerce_numeric` 会把数字文本真正转成数值 dtype。**重新执行 `clean` 后必须重跑 `stats` → `figures` → `report` → `qa`（或重新跑 `pipeline`）；否则 stats 与 cleaned.csv 哈希不一致，success 会被阻断。**
@@ -106,8 +108,8 @@ python scripts/analyze.py assemble --run-dir <run_dir> --status partial|success|
 4. 运行严格检查与封装：
 
 ```bash
-python scripts/analyze.py qa --run-dir <run_dir> --strict
-python scripts/analyze.py assemble --run-dir <run_dir> --status success
+python /skills/weekly-skill/scripts/analyze.py qa --run-dir <run_dir> --strict
+python /skills/weekly-skill/scripts/analyze.py assemble --run-dir <run_dir> --status success
 ```
 
 **成功门槛（硬约束）：**
@@ -121,7 +123,7 @@ python scripts/analyze.py assemble --run-dir <run_dir> --status success
 
 1. 先读 `/input/case.json` 的 `output_contract`；`discover` 会打印其字段摘要（若为文件引用，读该文件）。
 2. `result.json` 至少含：`case_id`, `status`（success/partial/failed）, `source`, `summary`, `results`, `evidence`, `uncertainty`, `exceptions`, `change_records`, `qa`, `extensions`, `trace_id`。
-3. 若 `output_contract` 要求额外顶层字段：先完成 `assemble`，在 `result.json` 顶层补上必填字段；再次运行 `assemble` 会保留已有结果中的契约必填字段。若必填字段仍缺失，`success` 会降级为 `partial` 并返回 2。
+3. `discover` 会解析 `output_contract` 的常见写法（字段名列表、`required_fields`、`fields`、`schema.properties`、字段→说明的普通对象）。若它要求本 Skill 信封之外的字段：把真实值写成 `result_extra.json`（可嵌套），然后运行 `assemble --status success --extra-result result_extra.json`；也可以先 assemble 再手动补 `result.json`，**再次 assemble 会递归保留已有结果中 Agent 添加的字段**（冲突时内置计算值优先；`status`/`qa`/`evidence`/`trace_id` 不允许被覆盖）。契约必填顶层字段仍缺失时，`success` 会降级为 `partial` 并返回 2；`discover` 的 `required_fields` 要逐项核对。
 4. 最终 `result.json` 与任务要求的产物写到 `/app/output/`（或题面指定位置）。不要只留在临时目录；建议在 `/app/work/<case_id>` 运行后复制最终文件，或直接 `--out /app/output`。不要把日志、调试文件、原始输入副本留在正式输出目录。
 5. 原契约字段名不同时建立映射并补齐；不要删除已有证据键。实际 `case.json` 尚未拿到时，以实际文件为准，不猜字段、不编造分值。
 6. 资源上限以题面为准（常见 50 文本文件 / 单文件 500KB / 总 2MB / 无二进制文档）；构建脚本与 manifest 在源码仓库中（不在交付的文本包内）。README/SUBMISSION/docs 等文本文件会随包；examples/tests/运行输出/图片/日志不进入提交包。

@@ -283,14 +283,22 @@ def test_output_contract_required_fields_gate_and_preservation(tmp_path: Path):
     assert any("answer" in item for item in blocked["exceptions"])
     assert read_json(run / "provenance.json")["stages"][-1]["status"] == "partial"
 
-    # Add the required field to the existing result and re-assemble: it is preserved.
-    blocked["answer"] = "Treatment group mean is higher than control."
-    write_json(run / "result.json", blocked)
-    assert analyze.main(["assemble", "--run-dir", str(run), "--status", "success", *logs]) == 0
+    # Provide the contract field via --extra-result (not by mutating the envelope).
+    extra = tmp_path / "extra.json"
+    write_json(extra, {"answer": "Treatment group mean is higher than control."})
+    assert analyze.main(["assemble", "--run-dir", str(run), "--status", "success", "--extra-result", str(extra), *logs]) == 0
     final = read_json(run / "result.json")
     assert final["status"] == "success"
     assert final["answer"] == "Treatment group mean is higher than control."
     assert read_json(run / "provenance.json")["stages"][-1]["status"] == "success"
+
+    # Agent-added task fields survive a later assemble (deep preservation).
+    final["task_details"] = {"direction": "treatment > control", "note": "observational"}
+    write_json(run / "result.json", final)
+    assert analyze.main(["assemble", "--run-dir", str(run), "--status", "success", *logs]) == 0
+    again = read_json(run / "result.json")
+    assert again["answer"] == "Treatment group mean is higher than control."
+    assert again["task_details"]["direction"] == "treatment > control"
 
 
 def test_read_table_csv_and_sqlite(tmp_path: Path):

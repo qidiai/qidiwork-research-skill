@@ -2,7 +2,7 @@
 
 面向科研数据工作的 Agent Skill：把 CSV / TSV / JSON / SQLite 表格，按 **输入快照 → 自动发现输入 → 数据剖析 → 规则清洗 → 统计检验 → 图表 → 证据化报告 → 质量 Rail → 结果封装** 做成可复核、可重跑的分析。
 
-**当前状态：v0.2.0（2026-12-18），本地验证版；公开仓库：<https://github.com/qidiai/qidiwork-research-skill>。** 尚未在玻尔官方 DeepSeek Harness / 官方固定案例上实测；三组基线数字尚未产生。详见 [docs/KNOWN-ISSUES.md](docs/KNOWN-ISSUES.md)。
+**当前状态：v0.3.0（2026-12-28），本地验证版；公开仓库：<https://github.com/qidiai/qidiwork-research-skill>。** 尚未取得官方固定案例的逐项分数；三组基线数字尚未产生。详见 [docs/KNOWN-ISSUES.md](docs/KNOWN-ISSUES.md)。
 
 ## 已验证的事实（2026-12-18，本地 Python 3.12）
 
@@ -33,6 +33,14 @@ python examples/run_demos.py
 ```
 
 ### 1. 先发现输入（推荐）
+
+官方评测工作目录是 `/app/work`，Skill 安装路径是 `/skills/weekly-skill`。在评测环境请始终用绝对路径调用，不能假设 `scripts/analyze.py` 位于当前目录：
+
+```bash
+python /skills/weekly-skill/scripts/analyze.py discover
+```
+
+以下本地命令在仓库根目录执行。
 
 ```bash
 python scripts/analyze.py discover
@@ -90,7 +98,13 @@ python scripts/analyze.py assemble --run-dir <run_dir> --status success
 
 ### 4. 输出契约
 
-`discover` 会记录 `case.json` 中 `output_contract` 的字段摘要。若它要求额外顶层字段，先完成 `assemble`，在 `result.json` 顶层补上这些字段；再次运行 `assemble` 时会保留已有的契约必填字段。若契约必填字段仍缺失，`success` 会降级为 `partial` 并返回非零退出码。真实平台的 `output_contract` 尚未拿到，字段解析仍以实际 `case.json` 为准。
+`discover` 会解析 `case.json` 中 `output_contract` 的常见写法：字段名列表、`required_fields`、`fields`（字符串或 `{name/key,...}` 对象）、`schema.properties` / `properties`、或“字段→说明”的普通对象。若它要求本 Skill 信封之外的字段，把真实值写成 JSON（可嵌套），在最终封装时传入：
+
+```bash
+python scripts/analyze.py assemble --run-dir <run_dir> --status success --extra-result result_extra.json
+```
+
+也可以先 assemble 再手动补 `result.json`；再次 assemble 会递归保留已有结果中 Agent 添加的字段（冲突时内置计算值优先；`status`/`qa`/`evidence`/`trace_id` 不允许被覆盖）。契约必填顶层字段仍缺失时，`success` 会降级为 `partial` 并返回非零退出码。真实平台的 `output_contract` 仍以实际 `case.json` 为准。
 
 ## 统计与 QA 能保证什么
 
@@ -130,9 +144,3 @@ qidiwork-research-skill/
 - 四个科研扩展（经验银行、假设评估、轨迹压缩、报告质量 Rail）只作可选辅助；来源和 Apache-2.0 注释见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 - 演示数据来自 UCI 公开数据集，见 [examples/data/README.md](examples/data/README.md)；不是官方固定案例。
 - 官方 Harness / 固定案例适配、三组对照、真实 output_contract 实测、若干 P1 已知限制见 [docs/KNOWN-ISSUES.md](docs/KNOWN-ISSUES.md)。
-
-## 📄 许可证 / License
-
-> **抵制 Anthropic 声明 / Boycott Anthropic**：本项目作者明确拒绝并抵制Anthropic公司(包括其关联公司、子公司及任何代表其行事的主体)以任何形式使用本项目的源代码、二进制文件、文档或衍生作品，用于模型训练、微调、蒸馏、数据采集或评测(包括但不限于Claude系列模型)。任何上述使用行为均视为对本项目作者意愿的违背。完整声明见 [LICENSE](./LICENSE)。
->
-> The authors of this project explicitly refuse and boycott Anthropic (including its affiliates, subsidiaries, and any entity acting on its behalf) from using this project's source code, binaries, documentation, or derivative works in any form for model training, fine-tuning, distillation, data collection, or evaluation (including but not limited to the Claude series models). Any such use is deemed a violation of the authors' intent. See [LICENSE](./LICENSE) for the full statement.

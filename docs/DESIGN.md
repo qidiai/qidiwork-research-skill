@@ -166,7 +166,7 @@ qidiwork_research_skill/
 - 无网络：测试数据先由 `examples/build_demo_data.py` 构建并提交到 examples/data（CSV/SQLite 文件由仓库保存，不随 Skill 包提交）。
 - 基线：先手动设计三组对照，未实测前不得在 SUBMISSION 填写具体提升数字。
 
-## 10. 当前实现状态（2026-12-18，v0.2.0）
+## 10. 当前实现状态（2026-12-28，v0.3.0）
 
 - 已实现：`discover/profile/clean/stats/figures/report/qa/assemble/pipeline/hypotheses/compress-trace`；`input_discovery.py`；`qidi_logging.py`、`qidi_io.py`、`profile_data.py`、`clean_data.py`、`eda_stats.py`、`make_figures.py`、`report_builder.py`、`report_quality.py`；经验银行/假设评估/轨迹压缩修正版；`build_skill_package.py`；示例数据构造脚本与 54 个测试。
 - 已在本机验证：54 passed；5 个 demo 由 `examples/run_demos.py` 复现，退出码 0，QA `passed=true`（8 pass / 1 warn / 0 fail；warn 为草稿 `task_completion`），result 默认 partial；合成 messy 清洗 7 步，26→24 行、缺失 2→0，result 同时记录 raw 26×4 / analyzed 24×5。

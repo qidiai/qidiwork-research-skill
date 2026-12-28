@@ -1,7 +1,7 @@
 # SUBMISSION — QidiWork Research Analysis Skill
 
 > 玻尔 AI 产品挑战赛 Skill 共创（共创三群）/ 科研多步骤数据分析方向。
-> **当前状态：v0.2.0 本地验证版；公开 GitHub：<https://github.com/qidiai/qidiwork-research-skill>；三组对照尚未实测。** 任何具体增益数字都将在实验完成后如实填写；本文件当前不填造数字。
+> **当前状态：v0.3.0 本地验证版；公开 GitHub：<https://github.com/qidiai/qidiwork-research-skill>；三组对照尚未实测。** 任何具体增益数字都将在实验完成后如实填写；本文件当前不填造数字。
 
 ## 一、好任务：真实问题是什么
 
@@ -47,6 +47,7 @@
 - **QA**：5 次 demo 运行 `qa_report.json` 均 `passed=true`（8 pass / 1 warn / 0 fail；唯一 warn 为 `task_completion`，提示 pipeline 仍是通用 EDA 草稿）；`result.status` 均为 `partial`。
 - **收尾门槛（2026-12-18 新增）**：`assemble --status success` 会重跑严格 QA；草稿标记、任务回答为空、数字不可追溯、缺证据或契约必填字段缺失都会降级 `partial` 并返回 2。输入支持 `discover` 自动发现；统计附分组 Shapiro-Wilk 与两组/相关近似 95% CI。
 - **证据链硬校验**：`hash_consistency` 核对 input → cleaning → stats → 当前 `cleaned.csv` 的 SHA-256 与 stats 行列数；重新清洗未重算 stats 会判 fail，不能继续 success；图引用/证据登记限制在 run 目录内。
+- **2026-12-28 可用性补强**：SKILL 的官方环境命令改为 `/skills/weekly-skill/scripts/analyze.py` 绝对路径（工作目录 `/app/work` 可直接执行）；`output_contract` 支持字段列表、`required_fields`、`fields`、`schema.properties` 与普通字段映射；新增 `assemble --extra-result <json>`，并递归保留 Agent 已添加到 `result.json` 的字段。
 - **审计修正**：原 PR !7492 的假设评分越界（LLM 返回 999 时总分 1506）已修复为 1–10 钳制与维度独立计分；TTL 查询不老化、OTLP 未按时间排序、空轨迹幽灵段、4 点不压缩等已有回归测试。
 
 ### 与已有方案的关系（诚实边界）

@@ -250,6 +250,59 @@ def _sqlite_selection(path: Path, table_hints: list[str], chosen: str, candidate
     )
 
 
+def _field_names(value: Any) -> list[str]:
+    """Normalize field-list entries: strings or objects with name/key/field."""
+
+    if isinstance(value, str):
+        return [value]
+    if not isinstance(value, list):
+        return []
+    names: list[str] = []
+    for item in value:
+        if isinstance(item, str):
+            names.append(item)
+        elif isinstance(item, dict):
+            for key in ("name", "key", "field", "id"):
+                if isinstance(item.get(key), str):
+                    names.append(item[key])
+                    break
+    return list(dict.fromkeys(name for name in names if name))
+
+
+def _contract_required_fields(contract: Any) -> list[str]:
+    """Extract top-level contract fields from common wrappers."""
+
+    if isinstance(contract, list):
+        return _field_names(contract)[:50]
+    if not isinstance(contract, dict):
+        return []
+    for key in ("required_fields", "requiredFields"):
+        if key in contract:
+            names = _field_names(contract[key])
+            if names:
+                return names[:50]
+    if "fields" in contract:
+        names = _field_names(contract["fields"])
+        if names:
+            return names[:50]
+    for key in ("schema", "output_schema"):
+        if isinstance(contract.get(key), dict):
+            names = _contract_required_fields(contract[key])
+            if names:
+                return names[:50]
+    props = contract.get("properties")
+    required = contract.get("required")
+    if isinstance(props, dict):
+        if isinstance(required, list):
+            return [str(item) for item in required if str(item) in props][:50]
+        return list(props.keys())[:50]
+    if isinstance(required, list):
+        return [str(item) for item in required][:50]
+    # Plain mapping such as {"case_id":"...", "density_difference":"..."}
+    # names the required top-level result fields directly.
+    return list(contract.keys())[:50]
+
+
 def _output_contract_summary(payload: dict[str, Any], case_dir: Path) -> dict[str, Any]:
     contract = payload.get("output_contract", payload.get("outputContract"))
     if contract is None:
@@ -271,31 +324,31 @@ def _output_contract_summary(payload: dict[str, Any], case_dir: Path) -> dict[st
             except (OSError, UnicodeError, json.JSONDecodeError) as exc:
                 info["error"] = f"{type(exc).__name__}: {exc}"
                 return info
+            required = _contract_required_fields(loaded)
+            if required:
+                info["required_fields"] = required
             if isinstance(loaded, dict):
                 info["reference_keys"] = list(loaded.keys())[:20]
-                required = loaded.get("required")
-                if isinstance(required, list):
-                    info["required_fields"] = [str(item) for item in required][:50]
             elif isinstance(loaded, list):
                 info["reference_items"] = len(loaded)
         return info
+    info["required_fields"] = _contract_required_fields(contract)
     if isinstance(contract, list):
         info["kind"] = "field_list"
-        info["fields"] = [str(item) for item in contract][:50]
+        info["fields"] = _field_names(contract)[:50]
         return info
     if isinstance(contract, dict):
         info["kind"] = "object"
         info["keys"] = list(contract.keys())[:30]
-        required = contract.get("required")
-        if isinstance(required, list):
-            info["required_fields"] = [str(item) for item in required][:50]
         props = contract.get("properties")
         if isinstance(props, dict):
             info["property_fields"] = list(props.keys())[:50]
-        elif "required" not in contract and "properties" not in contract:
-            # A plain mapping is treated as field names for at-a-glance review;
-            # the final contract should still be checked against the real file.
+        if not any(k in contract for k in ("required", "properties", "fields", "required_fields", "schema")):
             info["field_names"] = list(contract.keys())[:50]
+        # Useful nested hints for schema-shaped contracts.
+        schema = contract.get("schema") if isinstance(contract.get("schema"), dict) else None
+        if schema and isinstance(schema.get("properties"), dict):
+            info["property_fields"] = list(schema["properties"].keys())[:50]
         return info
     info["kind"] = type(contract).__name__
     return info

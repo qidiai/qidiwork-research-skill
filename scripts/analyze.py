@@ -36,7 +36,7 @@ from qidi_logging import configure_logging, get_logger, get_trace_id, log_enviro
 from report_builder import build_report
 from report_quality import write_qa
 
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 LOG = get_logger("qidi.analyze")
 
 APP_OUTPUT = Path("/app/output")
@@ -51,6 +51,24 @@ def _ensure_dir(path: str | Path) -> Path:
     directory = Path(path)
     directory.mkdir(parents=True, exist_ok=True)
     return directory
+
+
+def _merge_missing(target: dict[str, Any], source: dict[str, Any]) -> None:
+    """Preserve Agent-added fields from an existing result without overriding computed values."""
+
+    for key, value in source.items():
+        if key not in target:
+            target[key] = value
+        elif isinstance(target[key], dict) and isinstance(value, dict):
+            _merge_missing(target[key], value)
+
+
+def _deep_update(target: dict[str, Any], incoming: dict[str, Any]) -> None:
+    for key, value in incoming.items():
+        if isinstance(target.get(key), dict) and isinstance(value, dict):
+            _deep_update(target[key], value)
+        else:
+            target[key] = value
 
 
 def _default_out_dir(dataset_id: str) -> Path:
@@ -463,6 +481,7 @@ def do_assemble(
     result_name: str = "result.json",
     report_name: str | None = None,
     strict: bool = False,
+    extra_result: str | Path | None = None,
 ) -> dict[str, Any]:
     """Assemble result.json from the evidence artifacts."""
 
@@ -632,9 +651,20 @@ def do_assemble(
     )
     existing_result = read_json(out / result_name) if (out / result_name).exists() else {}
     if isinstance(existing_result, dict):
-        for field in required_contract_fields:
-            if field not in result and field in existing_result:
-                result[field] = existing_result[field]
+        # Preserve all Agent-added fields, not only the ones this parser knew
+        # about. Computed built-in values win on conflicting paths.
+        _merge_missing(result, existing_result)
+    if extra_result is not None:
+        extra_path = Path(extra_result)
+        if not extra_path.is_file():
+            raise FileNotFoundError(f"extra-result file not found: {extra_path}")
+        extra_payload = read_json(extra_path)
+        if not isinstance(extra_payload, dict):
+            raise ValueError("extra-result must be a JSON object")
+        protected = sorted({"status", "qa", "evidence", "trace_id"} & set(extra_payload))
+        if protected:
+            raise ValueError(f"extra-result may not override protected fields: {protected}")
+        _deep_update(result, extra_payload)
     missing_contract = [field for field in required_contract_fields if field not in result]
     if status == "success" and missing_contract:
         status = "partial"
@@ -730,6 +760,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--case-id", default=None)
     p.add_argument("--report-name", default=None, help="report filename (default: value from the report stage, else report.md)")
     p.add_argument("--strict", action="store_true", help="run QA in strict mode; success always requires strict QA")
+    p.add_argument("--extra-result", default=None, help="JSON object of contract/task fields to deep-merge into result.json (cannot override status/qa/evidence/trace_id)")
 
     p = sub.add_parser("pipeline", parents=[common], help="run profile→clean→stats→figures→report→qa→result")
     p.add_argument("--id", default=None, help="dataset id (default: case.json case_id, else data file stem)")
@@ -827,6 +858,7 @@ def cmd_assemble(args: argparse.Namespace) -> int:
         case_id=args.case_id,
         report_name=args.report_name,
         strict=args.strict,
+        extra_result=args.extra_result,
     )
     if args.status == "success" and result.get("status") != "success":
         return 2

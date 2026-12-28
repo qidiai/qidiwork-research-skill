@@ -2,6 +2,14 @@
 
 按时间倒序记录。格式：日期 / 变更 / 原因 / 验证。
 
+## 2026-12-28 — v0.3.0：首轮 attempt 185858（73 分）后的改进
+
+- **现实反馈**：首次提交尝试 185858 已完整评分，得分 **73/100（outcome=partial）**；使用 1/5 次机会。评分侧只提供总分与 summary，没有逐维扣分明细；改进依据来自官方 rubric、已提交包和高分公开样板。
+- **官方调用路径**：此前 SKILL 重写后命令使用相对 `scripts/analyze.py`，而评测工作目录为 `/app/work`、Skill 位于 `/skills/weekly-skill`。已将官方环境全部命令改为绝对路径 `python /skills/weekly-skill/scripts/analyze.py`，并说明本地仓库替换方式。验证：从非仓库临时 cwd 用绝对脚本路径运行 `discover`，退出码 0。
+- **输出契约增强**：`_output_contract_summary` 现支持字段名列表、`required_fields`、`fields`（字符串或 `{name/key}` 对象）、`schema.properties`/`properties`、普通字段→说明对象；用于 `discover` 摘要与 `assemble` 必填顶层字段门禁。
+- **结果扩展与保留**：`assemble --extra-result <json>` 可深度合并任务/契约字段；再次 assemble 会递归保留已有 `result.json` 中 Agent 添加的字段（内置计算值优先；`status`/`qa`/`evidence`/`trace_id` 不可覆盖）。验证：`tests/test_cli_and_qa.py` 的契约测试改为经 `--extra-result` 填充，并断言二次 assemble 保留嵌套任务字段；`tests/test_discovery.py` 覆盖四种 contract 包装形态。
+- 验证：`python -m pytest tests -q` → **54 passed**；`dist/skill_manifest.json` 待重新构建后更新。
+
 ## 2026-12-18 — v0.2.0：按群反馈做自我审计并补齐首轮/收尾门槛
 
 **审计依据**：重读群里 44 项作品反馈与近两日公告后，先做只读自我审计（独立子 agent + 本机代码/文档/封装核对，基线 38 passed），再按 P0→P1 修复。完整审计记录见 `docs/AUDIT-2026-12-18.md`。
