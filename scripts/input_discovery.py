@@ -233,8 +233,21 @@ def _sqlite_tables(path: Path) -> list[str]:
         connection.close()
 
 
-def _sqlite_selection(path: Path, table_hints: list[str], chosen: str, candidates: list[dict[str, Any]]) -> tuple[str | None, list[str], str]:
+def _sqlite_selection(
+    path: Path,
+    table_hints: list[str],
+    chosen: str,
+    explicit_table: str | None = None,
+    has_sql: bool = False,
+) -> tuple[str | None, list[str], str]:
     tables = _sqlite_tables(path)
+    if explicit_table:
+        if explicit_table not in tables:
+            raise InputDiscoveryError(f"SQLite 表 {explicit_table!r} 不存在；可用表：{tables}")
+        return explicit_table, tables, "explicit"
+    if has_sql:
+        # A read-only SELECT/WITH query defines its own inputs (including JOINs).
+        return None, tables, "sql_query"
     if chosen == "case_reference":
         # For a referenced SQLite file, prefer a table hint; a single-table DB
         # needs no flag, while multiple tables stay ambiguous.
@@ -378,6 +391,8 @@ def discover_inputs(
     *,
     explicit_input: str | os.PathLike[str] | None = None,
     input_dir: str | os.PathLike[str] | None = None,
+    explicit_table: str | None = None,
+    has_sql: bool = False,
 ) -> dict[str, Any]:
     """Return the chosen data file and related input metadata.
 
@@ -493,7 +508,7 @@ def discover_inputs(
     tables: list[str] = []
     table_mode: str | None = None
     if selected is not None and selected.suffix.lower() in {".sqlite", ".sqlite3", ".db"}:
-        table, tables, table_mode = _sqlite_selection(selected, table_hints, chosen, candidates)
+        table, tables, table_mode = _sqlite_selection(selected, table_hints, chosen, explicit_table, has_sql)
 
     case_id: str | None = None
     for key in CASE_ID_KEYS:

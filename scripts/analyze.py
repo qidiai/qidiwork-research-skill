@@ -15,6 +15,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 import time
 from pathlib import Path
@@ -71,6 +72,29 @@ def _deep_update(target: dict[str, Any], incoming: dict[str, Any]) -> None:
             target[key] = value
 
 
+def _resolve_refs(value: Any, roots: dict[str, Any]) -> Any:
+    """Resolve ``$.root.path[0]`` strings in extra-result bindings to real computed values."""
+
+    if isinstance(value, str) and value.startswith("$."):
+        parts = [part for part in re.split(r"\.|\[|\]", value[2:]) if part]
+        if not parts or parts[0] not in roots:
+            raise ValueError(f"unresolved extra-result reference {value!r}; roots={sorted(roots)}")
+        current = roots[parts[0]]
+        for part in parts[1:]:
+            if isinstance(current, dict) and part in current:
+                current = current[part]
+            elif isinstance(current, list) and part.isdigit() and int(part) < len(current):
+                current = current[int(part)]
+            else:
+                raise ValueError(f"unresolved extra-result reference {value!r} at {part!r}")
+        return current
+    if isinstance(value, dict):
+        return {key: _resolve_refs(child, roots) for key, child in value.items()}
+    if isinstance(value, list):
+        return [_resolve_refs(child, roots) for child in value]
+    return value
+
+
 def _default_out_dir(dataset_id: str) -> Path:
     """Prefer the platform result directory, then work dir, then local runs/."""
 
@@ -116,6 +140,8 @@ def _resolve_run_context(args: argparse.Namespace) -> dict[str, Any]:
     discovery = discover_inputs(
         explicit_input=getattr(args, "input", None),
         input_dir=getattr(args, "input_dir", None),
+        explicit_table=getattr(args, "table", None),
+        has_sql=bool(getattr(args, "sql", None)),
     )
     data_file = discovery.get("data_file")
     if not data_file:
@@ -434,6 +460,7 @@ def _artifact_evidence(run_dir: Path, *, report_name: str = "report.md") -> dict
         "profile.json": "machine-readable data profile",
         "cleaning_log.json": "cleaning rules and step-by-step changes",
         "cleaned.csv": "cleaned analysis table",
+        "row_audit.csv": "source row -> analysis row audit (kept/removed and reason)",
         "stats.json": "descriptive statistics, tests and correlations",
         "correlation_pearson.csv": "Pearson correlation matrix",
         "correlation_spearman.csv": "Spearman correlation matrix",
@@ -664,7 +691,11 @@ def do_assemble(
         protected = sorted({"status", "qa", "evidence", "trace_id"} & set(extra_payload))
         if protected:
             raise ValueError(f"extra-result may not override protected fields: {protected}")
-        _deep_update(result, extra_payload)
+        resolved_extra = _resolve_refs(
+            extra_payload,
+            {"result": result, "stats": stats, "profile": profile, "cleaning": cleaning, "provenance": prov},
+        )
+        _deep_update(result, resolved_extra)
     missing_contract = [field for field in required_contract_fields if field not in result]
     if status == "success" and missing_contract:
         status = "partial"

@@ -75,7 +75,7 @@ python scripts/analyze.py pipeline \
   --target species
 ```
 
-产出：`profile.json/md`、`cleaned.csv`、`cleaning_log.json`、`stats.json`、`correlation_*.csv`、`figures/*.png + figures.json`、`report.md`、`qa_report.json`、`provenance.json`、`result.json`。
+产出：`profile.json/md`、`cleaned.csv`、`cleaning_log.json`、`row_audit.csv`（源数据行 → 分析行、保留/移除原因）、`stats.json`、`correlation_*.csv`、`figures/*.png + figures.json`、`report.md`、`qa_report.json`、`provenance.json`、`result.json`。
 
 ### 3. 按 `task.md` 完成任务并收尾
 
@@ -104,7 +104,7 @@ python scripts/analyze.py assemble --run-dir <run_dir> --status success
 python scripts/analyze.py assemble --run-dir <run_dir> --status success --extra-result result_extra.json
 ```
 
-也可以先 assemble 再手动补 `result.json`；再次 assemble 会递归保留已有结果中 Agent 添加的字段（冲突时内置计算值优先；`status`/`qa`/`evidence`/`trace_id` 不允许被覆盖）。契约必填顶层字段仍缺失时，`success` 会降级为 `partial` 并返回非零退出码。真实平台的 `output_contract` 仍以实际 `case.json` 为准。
+`result_extra.json` 的值可写 `$.stats.group_tests[0].p_value_fdr` 这样的引用，自动解析 `stats`/`profile`/`cleaning`/`result`/`provenance`，避免手抄数字。也可以先 assemble 再手动补 `result.json`；再次 assemble 会递归保留已有结果中 Agent 添加的字段（冲突时内置计算值优先；`status`/`qa`/`evidence`/`trace_id` 不允许被覆盖）。契约必填顶层字段仍缺失时，`success` 会降级为 `partial` 并返回非零退出码。真实平台的 `output_contract` 仍以实际 `case.json` 为准。
 
 ## 统计与 QA 能保证什么
 

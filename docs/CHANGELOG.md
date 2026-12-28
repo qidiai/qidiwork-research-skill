@@ -8,7 +8,10 @@
 - **官方调用路径**：此前 SKILL 重写后命令使用相对 `scripts/analyze.py`，而评测工作目录为 `/app/work`、Skill 位于 `/skills/weekly-skill`。已将官方环境全部命令改为绝对路径 `python /skills/weekly-skill/scripts/analyze.py`，并说明本地仓库替换方式。验证：从非仓库临时 cwd 用绝对脚本路径运行 `discover`，退出码 0。
 - **输出契约增强**：`_output_contract_summary` 现支持字段名列表、`required_fields`、`fields`（字符串或 `{name/key}` 对象）、`schema.properties`/`properties`、普通字段→说明对象；用于 `discover` 摘要与 `assemble` 必填顶层字段门禁。
 - **结果扩展与保留**：`assemble --extra-result <json>` 可深度合并任务/契约字段；再次 assemble 会递归保留已有 `result.json` 中 Agent 添加的字段（内置计算值优先；`status`/`qa`/`evidence`/`trace_id` 不可覆盖）。验证：`tests/test_cli_and_qa.py` 的契约测试改为经 `--extra-result` 填充，并断言二次 assemble 保留嵌套任务字段；`tests/test_discovery.py` 覆盖四种 contract 包装形态。
-- 验证：`python -m pytest tests -q` → **54 passed**；`dist/skill_manifest.json` 待重新构建后更新。
+- **值引用绑定**：`result_extra.json` 中 `$.stats...` / `$.profile...` / `$.cleaning...` / `$.result...` / `$.provenance...` 自动解析为真实计算值，减少手抄数字；测试覆盖 `$.stats.group_tests[0].p_value_fdr`。
+- **逐行来源审计**：新增 `row_audit.csv`（`source_row/outcome/analysis_row/reason`），记录每条输入数据行的保留/移除、最终分析行号及移除步骤；`cleaning_log.json.steps[].removed_source_rows` 记录对应原始行号；report 与 evidence 自动登记。清理 op 不再 reset index，保留可追溯性。验证：messy demo 26 行 → 24 kept / 2 removed，原因 `step 4: drop_duplicates`。
+- **SQLite 多表 SQL 修复**：`--sql` 提供只读 SELECT/WITH（含 JOIN）时不再因多表要求 `--table`；`discover` 的 `table_selection=sql_query`，显式表名校验仍保留。验证：`tests/test_discovery.py`。
+- 验证：`python -m pytest tests -q` → **54 passed**；`python examples/run_demos.py` → 5 个 demo `ALL_OK`；`dist` 32 files，约 0.4 MB（精确值以 `dist/skill_manifest.json` 为准）。
 
 ## 2026-12-18 — v0.2.0：按群反馈做自我审计并补齐首轮/收尾门槛
 

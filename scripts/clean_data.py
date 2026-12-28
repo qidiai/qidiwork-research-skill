@@ -100,6 +100,7 @@ def clean_dataframe(frame: pd.DataFrame, config: dict[str, Any] | None) -> tuple
 
     for index, step in enumerate(steps):
         op = str(step.get("op"))
+        before_index = list(data.index)
         rows_before = int(len(data))
         cells_before = int(data.isna().sum().sum())
         columns_before = [str(c) for c in data.columns]
@@ -288,7 +289,7 @@ def clean_dataframe(frame: pd.DataFrame, config: dict[str, Any] | None) -> tuple
                     for mask in masks.values():
                         combined = combined | mask
                     removed = int(combined.sum())
-                    data = data.loc[~combined].reset_index(drop=True)
+                    data = data.loc[~combined]
                     detail = {"bounds": bounds, "removed": removed}
             elif op == "drop_missing":
                 target = step.get("columns")
@@ -302,7 +303,7 @@ def clean_dataframe(frame: pd.DataFrame, config: dict[str, Any] | None) -> tuple
                 if how not in {"any", "all"}:
                     raise CleaningError("drop_missing 'how' must be any or all")
                 before = len(data)
-                data = data.dropna(subset=target, how=how).reset_index(drop=True)
+                data = data.dropna(subset=target, how=how)
                 detail = {"columns": [str(n) for n in target], "how": how, "removed": before - len(data)}
             else:  # pragma: no cover - guarded by _steps_as_list
                 raise CleaningError(f"unknown op {op!r}")
@@ -320,6 +321,7 @@ def clean_dataframe(frame: pd.DataFrame, config: dict[str, Any] | None) -> tuple
                 "cells_changed": cells_changed,
                 "columns_affected": changed_columns,
                 "detail": detail,
+                "removed_source_rows": [int(i) + 1 for i in before_index if i not in set(data.index)],
             }
         )
         records.append(record)
@@ -377,6 +379,18 @@ def clean_file(
             raise CleaningError("cleaning config root must be a JSON object")
     cleaned, log = clean_dataframe(frame, config)
     cleaned_path = write_csv(out / "cleaned.csv", cleaned)
+    removed_reason: dict[int, str] = {}
+    for step in log.get("steps", []):
+        for source_row in step.get("removed_source_rows", []):
+            removed_reason.setdefault(int(source_row), f"step {step.get('step')}: {step.get('op')}")
+    kept_rows = {int(i) + 1: pos + 1 for pos, i in enumerate(cleaned.index)}
+    audit_rows = []
+    for source_row in range(1, int(log["summary"]["original_rows"]) + 1):
+        if source_row in kept_rows:
+            audit_rows.append({"source_row": source_row, "outcome": "kept", "analysis_row": kept_rows[source_row], "reason": "kept after cleaning"})
+        else:
+            audit_rows.append({"source_row": source_row, "outcome": "removed", "analysis_row": None, "reason": removed_reason.get(source_row, "removed by cleaning step")})
+    audit_path = write_csv(out / "row_audit.csv", pd.DataFrame(audit_rows, columns=["source_row", "outcome", "analysis_row", "reason"]))
     log.update(
         {
             "dataset_id": dataset_id,
@@ -384,6 +398,7 @@ def clean_file(
             "input_sha256": meta.get("sha256"),
             "output_path": str(cleaned_path),
             "output_sha256": sha256_file(cleaned_path),
+            "row_audit": {"path": audit_path.name, "rows": len(audit_rows), "removed": len(removed_reason)},
             "table": meta.get("table"),
         }
     )

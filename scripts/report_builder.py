@@ -520,6 +520,7 @@ def build_report(
     role_rows = [
         ("profile.json", _t(is_zh, "数据剖析、来源与哈希", "data profile, source and hashes")),
         ("cleaning_log.json", _t(is_zh, "清洗规则与逐步变化", "cleaning rules and step-by-step changes")),
+        ("row_audit.csv", _t(is_zh, "逐行来源与排除审计", "source-row and removal audit")),
         ("stats.json", _t(is_zh, "描述统计、检验与相关结果", "descriptive statistics, tests and correlations")),
         ("figures.json", _t(is_zh, "图表登记", "figure registry")),
         ("provenance.json", _t(is_zh, "命令、trace_id、软件版本、参数", "commands, trace_id, versions, parameters")),

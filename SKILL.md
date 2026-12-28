@@ -55,9 +55,9 @@ python /skills/weekly-skill/scripts/analyze.py pipeline \
   --target species
 ```
 
-- SQLite 多表必须加 `--table <表名>`；单表会自动选。SQLite 仅接受 `SELECT` / `WITH` 查询，连接为只读。
+- SQLite 单表自动选；多表用 `--table <表名>`，联表/聚合/行号查询直接用 `--sql "SELECT ... JOIN ..."`（只读连接，仅接受 `SELECT` / `WITH`）。多表配合 `--sql` 不需要再给 `--table`。
 - 未给 `target/group` 时会使用 `profile` 候选提示作启发式选择；**必须对照 `task.md` 验证**，不确定时显式传入，不可把候选当事实。
-- `pipeline` 输出 `profile.json/md`、`cleaned.csv`、`cleaning_log.json`、`stats.json`、相关矩阵 CSV、`figures/*.png + figures.json`、`report.md`、`qa_report.json`、`provenance.json`、`result.json`。退出码 0 = 草稿生成且非严格 QA 无阻断；2 = QA 有阻断；1 = 命令失败。
+- `pipeline` 输出 `profile.json/md`、`cleaned.csv`、`cleaning_log.json`、`row_audit.csv`（源数据行 → 分析行，保留/移除与步骤原因）、`stats.json`、相关矩阵 CSV、`figures/*.png + figures.json`、`report.md`、`qa_report.json`、`provenance.json`、`result.json`。退出码 0 = 草稿生成且非严格 QA 无阻断；2 = QA 有阻断；1 = 命令失败。
 
 **`pipeline` 默认只产出 `partial` 通用 EDA 草稿，不是成品。** 最终必须按第 4 节完成并过严格 QA。
 
@@ -123,7 +123,7 @@ python /skills/weekly-skill/scripts/analyze.py assemble --run-dir <run_dir> --st
 
 1. 先读 `/input/case.json` 的 `output_contract`；`discover` 会打印其字段摘要（若为文件引用，读该文件）。
 2. `result.json` 至少含：`case_id`, `status`（success/partial/failed）, `source`, `summary`, `results`, `evidence`, `uncertainty`, `exceptions`, `change_records`, `qa`, `extensions`, `trace_id`。
-3. `discover` 会解析 `output_contract` 的常见写法（字段名列表、`required_fields`、`fields`、`schema.properties`、字段→说明的普通对象）。若它要求本 Skill 信封之外的字段：把真实值写成 `result_extra.json`（可嵌套），然后运行 `assemble --status success --extra-result result_extra.json`；也可以先 assemble 再手动补 `result.json`，**再次 assemble 会递归保留已有结果中 Agent 添加的字段**（冲突时内置计算值优先；`status`/`qa`/`evidence`/`trace_id` 不允许被覆盖）。契约必填顶层字段仍缺失时，`success` 会降级为 `partial` 并返回 2；`discover` 的 `required_fields` 要逐项核对。
+3. `discover` 会解析 `output_contract` 的常见写法（字段名列表、`required_fields`、`fields`、`schema.properties`、字段→说明的普通对象）。若它要求本 Skill 信封之外的字段：把字段写成 `result_extra.json`（可嵌套）。值可写 `$.stats.group_tests[0].p_value_fdr` 这样的引用，会自动解析 `stats`/`profile`/`cleaning`/`result`/`provenance`，避免手抄数字；然后运行 `assemble --status success --extra-result result_extra.json`。也可以先 assemble 再手动补 `result.json`，**再次 assemble 会递归保留已有结果中 Agent 添加的字段**（冲突时内置计算值优先；`status`/`qa`/`evidence`/`trace_id` 不允许被覆盖）。契约必填顶层字段仍缺失时，`success` 会降级为 `partial` 并返回 2；`discover` 的 `required_fields` 要逐项核对。
 4. 最终 `result.json` 与任务要求的产物写到 `/app/output/`（或题面指定位置）。不要只留在临时目录；建议在 `/app/work/<case_id>` 运行后复制最终文件，或直接 `--out /app/output`。不要把日志、调试文件、原始输入副本留在正式输出目录。
 5. 原契约字段名不同时建立映射并补齐；不要删除已有证据键。实际 `case.json` 尚未拿到时，以实际文件为准，不猜字段、不编造分值。
 6. 资源上限以题面为准（常见 50 文本文件 / 单文件 500KB / 总 2MB / 无二进制文档）；构建脚本与 manifest 在源码仓库中（不在交付的文本包内）。README/SUBMISSION/docs 等文本文件会随包；examples/tests/运行输出/图片/日志不进入提交包。

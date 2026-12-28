@@ -87,6 +87,9 @@ def test_discover_sqlite_single_table_and_ambiguous_tables(tmp_path: Path):
     connection.close()
     with pytest.raises(InputDiscoveryError, match="多个表"):
         discover_inputs(explicit_input=multi)
+    query_result = discover_inputs(explicit_input=multi, has_sql=True)
+    assert query_result["table"] is None
+    assert query_result["table_selection"] == "sql_query"
 
 
 def test_pipeline_auto_discovers_input_and_group(tmp_path: Path, capsys):

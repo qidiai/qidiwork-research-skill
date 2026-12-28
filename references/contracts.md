@@ -70,6 +70,7 @@
 
 - `cells_changed` 表示该步直接改动的单元格数（去重/删行另由 `rows_changed`/`detail.removed` 描述；`coerce_numeric` 对非数值 dtype 统计所有被转换的非空单元格，包含无法解析而变缺失的个例）。
 - 默认零步骤也写 log，`cleaned.csv` 是输入副本（BOM 可能不同，内容等价；哈希以 `cleaning_log.output_sha256` 为准）。
+- `row_audit.csv`：每个输入数据行一行，列为 `source_row`（原始读入表的数据行号，1 起，不等于物理文件行号）、`outcome`（kept/removed）、`analysis_row`（保留行在 cleaned.csv 的 1 起行号；移除为空）、`reason`（`kept after cleaning` 或 `step N: op`）。`cleaning_log.steps[].removed_source_rows` 给出每步移除的原始行号；各清洗 op 保留原始索引，不再 reset index。
 - 失败步骤直接抛 `CleaningError`，不会写“成功”的日志。未知 op、缺列、无效参数必须修正后重跑。
 
 ## 4. stats.json
