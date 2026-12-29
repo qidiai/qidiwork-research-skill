@@ -24,7 +24,7 @@ official challenge case and not an official score**.
 See [`docs/BENCHMARK-2026-12-29.md`](../../docs/BENCHMARK-2026-12-29.md) for the
 table of model requests, tool calls, elapsed time, output size, QA and
 verification results for the baseline and Skill v0.6/v0.7/v0.8 across all four
-cases.
+cases, including two repetitions for baseline and Skill v0.8 on every case.
 
 The raw agent outputs and session logs live outside the repository; this
 directory keeps the case inputs and ground truth so the comparison can be
