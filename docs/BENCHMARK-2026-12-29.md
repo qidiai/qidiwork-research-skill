@@ -16,6 +16,14 @@ predict official scoring: all local runs being successful with QA/verify does
 not imply a higher official score. Treat the pilot only as workflow/efficiency
 evidence, not as a predictor of the official rubric.
 
+At 20:29 the organizers clarified that 198029's 64.3333 is considered **normal
+evaluation fluctuation**; its GitHub link bonus is pending review
+(`work_match_needs_review`) and not yet counted. Attempts 197856/197906 are
+terminal evaluation errors and are **not queued for re-evaluation**. The
+organizers also confirmed `quota_charged=0` for 197804, 197856, 197906 and
+198029. This does not change the local pilot's conclusions; it reinforces that
+local runs and single official scores should not be over-interpreted.
+
 ## Scope and controls
 
 - **Cases:** four local cases with pre-fixed numeric answers:
