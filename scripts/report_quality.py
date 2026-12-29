@@ -143,7 +143,8 @@ def _strip_for_numbers(text: str) -> str:
 def _build_evidence_values(run: Path) -> tuple[list[float], list[str]]:
     values: list[float] = []
     sources: list[str] = []
-    for name in ["profile.json", "stats.json", "cleaning_log.json", "figures.json", "provenance.json"]:
+    standard = ["profile.json", "stats.json", "cleaning_log.json", "figures.json", "provenance.json"]
+    for name in standard:
         path = run / name
         payload = _load(path)
         if payload is None:
@@ -152,6 +153,35 @@ def _build_evidence_values(run: Path) -> tuple[list[float], list[str]]:
             values.append(value)
             if len(sources) < 200000:
                 sources.append(f"{name}:{key}={value}")
+    # Custom evidence written by the Agent (for example supplementary_results.json,
+    # task_brief.json or result_extra.json) is also evidence for report numbers.
+    # Generated audit envelopes are excluded so their derived counters do not
+    # silently validate arbitrary report numbers.
+    excluded = {"result.json", "qa_report.json", "verification_report.json", "result_extra.json"}
+    for path in sorted(run.glob("*.json")):
+        if path.name in standard or path.name in excluded:
+            continue
+        payload = _load(path)
+        if payload is None:
+            continue
+        for key, value in list_numeric_leaves(payload):
+            values.append(value)
+            if len(sources) < 200000:
+                sources.append(f"{path.name}:{key}={value}")
+    # Task-specified constants (thresholds, target sample sizes, group cutoffs)
+    # are legitimate report numbers even when they are not computed statistics.
+    task_path = run / "task_brief.json"
+    task_payload = _load(task_path)
+    if isinstance(task_payload, dict):
+        task_text = str(task_payload.get("task_excerpt") or "")
+        for token in re.findall(r"(?<![\w.])-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?", task_text):
+            try:
+                value = float(token)
+            except ValueError:
+                continue
+            values.append(value)
+            if len(sources) < 200000:
+                sources.append(f"task_brief.json:number={value}")
     # Add percent-transformed values for rates (0..1) and raw percents.
     transformed: list[float] = []
     for value in values:
@@ -200,7 +230,7 @@ def _trace_numbers(text: str, evidence: list[float]) -> dict[str, Any]:
     return {
         "id": "numeric_traceability",
         "status": status,
-        "detail": f"checked {checked} numeric literal(s); {len(unmatched)} could not be matched to evidence values (format/rounding or prose numbers may account for some)",
+        "detail": f"checked {checked} numeric literal(s); {len(unmatched)} could not be matched to evidence values (format/rounding or prose numbers may account for some). Persist derived values in evidence (for example stats.json/custom JSON) or reuse an existing evidence value; use --contrast LEFT:RIGHT so signed differences and CIs are stored in the requested direction.",
         "evidence": {"checked": checked, "unmatched_count": len(unmatched), "unmatched_sample": unmatched[:25]},
     }
 

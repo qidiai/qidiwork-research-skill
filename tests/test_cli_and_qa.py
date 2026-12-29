@@ -204,6 +204,13 @@ def test_qa_detects_missing_section_placeholder_and_fake_number(tmp_path: Path):
     unmatched = [item["number"] for item in by_id["numeric_traceability"]["evidence"]["unmatched_sample"]]
     assert "98765.4321" in unmatched
 
+    # A number recorded in custom JSON evidence is traceable; generated QA
+    # envelopes and result_extra are deliberately excluded from that evidence.
+    write_json(run / "supplementary_results.json", {"derived": 98765.4321})
+    qa_custom = check_report(run, report_path=bad_path)
+    unmatched_custom = [item["number"] for item in {c["id"]: c for c in qa_custom["checks"]}["numeric_traceability"]["evidence"]["unmatched_sample"]]
+    assert "98765.4321" not in unmatched_custom
+
 
 def test_qa_reports_missing_report(tmp_path: Path):
     qa = check_report(tmp_path / "does-not-exist", report_path=tmp_path / "nope.md")
@@ -273,7 +280,9 @@ def test_output_contract_required_fields_gate_and_preservation(tmp_path: Path):
     )
     run = tmp_path / "run"
     logs = ["--log-dir", str(tmp_path / "logs"), "--log-level", "ERROR"]
-    assert analyze.main(["pipeline", "--input-dir", str(input_dir), "--out", str(run), "--target", "value", "--group", "group", *logs]) == 0
+    assert analyze.main(["pipeline", "--input-dir", str(input_dir), "--out", str(run), "--target", "value", "--group", "group", "--contrast", "treatment:control", *logs]) == 0
+    contrast = read_json(run / "stats.json")["contrasts"][0]
+    assert contrast["difference"] > 0 and contrast["effect_size"] > 0
     brief = read_json(run / "task_brief.json")
     assert brief["task_found"] is True
     assert any("Compare value between groups" in item for item in brief["questions"])

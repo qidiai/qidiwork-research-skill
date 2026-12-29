@@ -37,7 +37,7 @@
 - 数据来源、文件/表、SHA-256、行×列、字段单位。
 - 任务目标与主/次分析；target、group 如何确定；α 水平。
 - 清洗步骤与顺序；缺失/异常处理；样本量变化。
-- 统计方法名称与假设；多重比较校正方式（本 Skill 默认 BH-FDR）；Shapiro-Wilk、Levene、95% CI 等实际计算结果。
+- 统计方法名称与假设；多重比较校正方式（本 Skill 默认 BH-FDR）；Shapiro-Wilk、Levene、95% CI 等实际计算结果。任务指定方向时使用 `--contrast LEFT:RIGHT` 并引用 `stats.json.contrasts`，不要在正文或脚本里自行翻符号。
 - 软件/版本、脚本路径、trace_id、命令（provenance）。
 
 ### 数据质量
@@ -89,9 +89,9 @@
 - `evidence_files`：缺 `profile.json`/`stats.json`/`provenance.json` → **fail**；缺 `cleaning_log.json`/`figures.json` → warn。
 - `hash_consistency`：provenance/profile/cleaning/stats 的输入哈希不一致、cleaned.csv 哈希不一致、`stats.dataset.analysis_sha256` 与当前 cleaned.csv 不一致、或 stats.shape 与 cleaned.csv 行列数不一致 → **fail**。重新执行 `clean` 后若未重跑 `stats`（以及后续 report/qa），旧统计会被阻断而不是继续放行。
 - `status_disclosure`：`result.json` 状态为 partial/failed 但报告未披露不确定性/限制 → **fail**（首次运行尚无 result 时 status=unknown，不触发）。
-- `numeric_traceability`：报告中数字与证据数值（按小数位容差、百分数可换算）匹配；不能匹配的记 warn，列出上下文。**派生数字、图表/模型外部数字或说明性阈值可能被列为未匹配，需要人工复核而非忽略**。
+- `numeric_traceability`：报告中数字与证据数值（`profile/stats/cleaning_log/figures/provenance`、根目录自定义 JSON 证据、`task_brief` 任务常数；按小数位容差、百分数可换算）匹配；不能匹配的记 warn，列出上下文。**自定义 JSON 中的派生量会被识别；`result/qa/verification/result_extra` 不被当作证据；说明性阈值若不在任务或证据中仍可能被列为未匹配，需要人工复核而非忽略**。
 
-`--strict` 把 warning 直接转成 fail（check 状态、failed 列表与计数同步）；`assemble --status success` 会自动执行同样的严格检查。任何 warning 或 fail 都会让结果降级为 `partial` 并返回退出码 2。如果数字是合理的派生值，请把对应计算写入证据/补充分析，或改写成可回溯表达（如引用 `profile.missing.rate`）。
+`--strict` 把 warning 直接转成 fail（check 状态、failed 列表与计数同步）；`assemble --status success` 会自动执行同样的严格检查。任何 warning 或 fail 都会让结果降级为 `partial` 并返回退出码 2。如果数字是合理的派生值，请把它写入补充 JSON（如 `supplementary_results.json`）或改写成可回溯表达（如引用 `profile.missing.rate`）；不要为了重复核对均值/检验再写完整复算脚本，`verify` 已经独立重算。
 
 ## 4. 报告数字的常见坑
 
@@ -114,4 +114,4 @@ python scripts/analyze.py assemble --run-dir <run_dir> --status success
 python -c "import json; q=json.load(open('<run_dir>/qa_report.json', encoding='utf-8')); print(q['passed'], q['summary']); print(q['failed']); print(q['warnings'][:5])"
 ```
 
-如果 `verify`、`qa --strict` 或 `assemble --status success` 返回退出码 2：看 `verification_report.json` 的 `failed` 与 `qa_report.json` 的 `failed` 并修报告/证据；不要通过改 QA/verification 报告强行通过。`assemble` 每次都会按当前产物重新跑严格 QA 与独立核验，旧报告或手动改 `result.json.status` 不会绕过。
+如果 `verify`、`qa --strict` 或 `assemble --status success` 返回退出码 2：看 `verification_report.json` 的 `failed` 与 `qa_report.json` 的 `failed` 并修报告/证据；不要通过改 QA/verification 报告强行通过。`assemble` 每次都会按当前产物重新跑严格 QA 与独立核验，旧报告或手动改 `result.json.status` 不会绕过。**`assemble --status success` 成功后不要再改报告/结果/证据或手改哈希；若必须改，改完重新运行 assemble。**

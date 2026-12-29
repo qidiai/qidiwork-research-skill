@@ -296,6 +296,7 @@ def analyze_stats_dataframe(
     group: str | None = None,
     alpha: float = ALPHA_DEFAULT,
     source: dict[str, Any] | None = None,
+    contrasts: list[tuple[str, str]] | None = None,
 ) -> dict[str, Any]:
     """Compute descriptive stats, group tests and correlations."""
 
@@ -390,11 +391,83 @@ def analyze_stats_dataframe(
         if group is not None and target is not None and target == group:
             warnings.append("target is being used as the grouping column; no numeric target correlations are computed")
 
+        contrast_results: list[dict[str, Any]] = []
+        contrast_warnings: list[str] = []
+        if contrasts:
+            if group is None or str(group) not in frame.columns:
+                raise ValueError("--contrast requires an existing --group column")
+            if target is None or str(target) not in numeric:
+                raise ValueError("--contrast requires a numeric --target column")
+            group_series = frame.groupby(frame[str(group)].astype(str), dropna=True, observed=False)
+            available_levels = [str(level) for level in group_series.groups.keys()]
+            for pair in contrasts:
+                left, right = str(pair[0]), str(pair[1])
+                for label in (left, right):
+                    if label not in available_levels:
+                        raise ValueError(f"contrast group {label!r} not found in {group!r}; available: {available_levels}")
+                left_values = pd.to_numeric(frame.loc[frame[str(group)].astype(str) == left, str(target)], errors="coerce").dropna().to_numpy(dtype=float)
+                right_values = pd.to_numeric(frame.loc[frame[str(group)].astype(str) == right, str(target)], errors="coerce").dropna().to_numpy(dtype=float)
+                item: dict[str, Any] = {
+                    "column": str(target),
+                    "group_column": str(group),
+                    "left": left,
+                    "right": right,
+                    "direction": "left - right",
+                    "n_left": int(len(left_values)),
+                    "n_right": int(len(right_values)),
+                    "mean_left": _f(left_values.mean()) if len(left_values) else None,
+                    "mean_right": _f(right_values.mean()) if len(right_values) else None,
+                    "difference": _f(left_values.mean() - right_values.mean()) if len(left_values) and len(right_values) else None,
+                    "test": "welch_t",
+                    "alpha": float(alpha),
+                    "assumptions": ["planned contrast; two-sided Welch t-test; unadjusted for multiple outcomes except across the supplied contrast list (BH-FDR ref)"],
+                }
+                if _st is None:
+                    item.update({"test": "skipped", "skipped": True, "reason": "scipy unavailable"})
+                elif len(left_values) < 2 or len(right_values) < 2:
+                    item.update({"test": "skipped", "skipped": True, "reason": "each contrast group needs at least 2 observations"})
+                elif float(np.std(left_values)) == 0.0 and float(np.std(right_values)) == 0.0:
+                    item.update({"test": "skipped", "skipped": True, "reason": "both contrast groups have zero variance"})
+                else:
+                    try:
+                        test = _st.ttest_ind(left_values, right_values, equal_var=False, nan_policy="omit")
+                        item["statistic"] = _f(test.statistic)
+                        item["p_value"] = _f(test.pvalue)
+                        item["df"] = _f(getattr(test, "df", None))
+                        pooled_num = (len(left_values) - 1) * np.var(left_values, ddof=1) + (len(right_values) - 1) * np.var(right_values, ddof=1)
+                        pooled_den = len(left_values) + len(right_values) - 2
+                        pooled = math.sqrt(pooled_num / pooled_den) if pooled_den > 0 and pooled_num > 0 else 0.0
+                        difference = float(np.mean(left_values) - np.mean(right_values))
+                        item["difference"] = _f(difference)
+                        item["effect_size_name"] = "cohen_d"
+                        item["effect_size"] = _f(difference / pooled) if pooled > 0 else None
+                        try:
+                            se = math.sqrt(float(np.var(left_values, ddof=1)) / len(left_values) + float(np.var(right_values, ddof=1)) / len(right_values))
+                            degrees = _f(getattr(test, "df", None))
+                            if se > 0 and degrees is not None and degrees > 0:
+                                tcrit = float(_st.t.ppf(0.975, degrees))
+                                ci = [_f(difference - tcrit * se), _f(difference + tcrit * se)]
+                                item["ci95"] = ci
+                                item["mean_difference_ci95"] = ci
+                        except Exception as exc:  # noqa: BLE001
+                            item["mean_difference_ci_warning"] = f"{type(exc).__name__}: {exc}"
+                    except Exception as exc:  # noqa: BLE001
+                        item.update({"test": "failed", "skipped": True, "reason": f"{type(exc).__name__}: {exc}"})
+                contrast_results.append(item)
+            contrast_p = [item.get("p_value") if not item.get("skipped") else None for item in contrast_results]
+            contrast_fdr = _bh_fdr(contrast_p)
+            for item, adjusted in zip(contrast_results, contrast_fdr):
+                item["p_value_fdr"] = adjusted
+                item["significant_after_fdr"] = bool(adjusted is not None and adjusted < float(alpha))
+            if any(item.get("skipped") for item in contrast_results):
+                contrast_warnings.append("one or more requested contrasts were skipped; see stats.json contrasts")
+            warnings.extend(contrast_warnings)
+
         result: dict[str, Any] = {
             "schema_version": "1.0",
             "generated_at": now_iso(),
             "dataset": {"id": dataset_id, **(source or {})},
-            "parameters": {"target": target, "group": group, "alpha": float(alpha)},
+            "parameters": {"target": target, "group": group, "alpha": float(alpha), "contrasts": [[str(pair[0]), str(pair[1])] for pair in (contrasts or [])]},
             "shape": {"n_rows": int(frame.shape[0]), "n_columns": int(frame.shape[1])},
             "numeric_columns": numeric,
             "categorical_columns": categorical,
@@ -402,6 +475,7 @@ def analyze_stats_dataframe(
             "categorical_summary": categorical_summary,
             "group_summary": group_summary,
             "group_tests": group_tests,
+            "contrasts": contrast_results,
             "correlations": correlations,
             "warnings": warnings,
             "assumptions": assumptions,
@@ -439,6 +513,7 @@ def stats_file(
     group: str | None = None,
     alpha: float = ALPHA_DEFAULT,
     source: dict[str, Any] | None = None,
+    contrasts: list[tuple[str, str]] | None = None,
 ) -> dict[str, Any]:
     """Compute, write stats.json and correlation CSV matrices into out_dir."""
 
@@ -446,7 +521,7 @@ def stats_file(
 
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
-    stats = analyze_stats_dataframe(frame, dataset_id=dataset_id, target=target, group=group, alpha=alpha, source=source)
+    stats = analyze_stats_dataframe(frame, dataset_id=dataset_id, target=target, group=group, alpha=alpha, source=source, contrasts=contrasts)
     numeric = stats["numeric_columns"]
     if numeric:
         numeric_frame = frame[numeric]

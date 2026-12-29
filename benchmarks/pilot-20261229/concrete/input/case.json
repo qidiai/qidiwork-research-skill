@@ -1,0 +1,28 @@
+{
+  "case_id": "concrete-pilot-01",
+  "dataset_file": "concrete.sqlite",
+  "task_file": "task.md",
+  "output_contract": {
+    "required_fields": [
+      "case_id",
+      "answer",
+      "n_duplicate_rows",
+      "top_features",
+      "group_summary",
+      "p_value",
+      "ci95",
+      "sources",
+      "uncertainty"
+    ],
+    "field_guidance": {
+      "answer": "1-3 句直接回答前三个问题",
+      "n_duplicate_rows": "整数：所有列完全相同的重复行数",
+      "top_features": "长度为 3 的数组；每项含 feature、pearson_r、n",
+      "group_summary": "对象：low 与 high，各含 n、mean、std",
+      "p_value": "双侧 Welch t 检验 p 值（high vs low）",
+      "ci95": "长度为 2 的数组：mean(high)-mean(low) 的 95% 置信区间，单位 MPa",
+      "sources": "输入与方法来源说明",
+      "uncertainty": "限制与不确定性"
+    }
+  }
+}

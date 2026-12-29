@@ -321,6 +321,59 @@ def _stats_issues(frame: pd.DataFrame, stats: dict[str, Any]) -> list[str]:
         except Exception as exc:  # noqa: BLE001
             issues.append(f"target correlation {feature}: recomputation raised {type(exc).__name__}: {exc}")
     # 5. BH-FDR group-test values.
+    contrast_p: list[float | None] = []
+    for item in stats.get("contrasts") or []:
+        if item.get("skipped"):
+            contrast_p.append(None)
+            continue
+        column = str(item.get("column"))
+        group_column = str(item.get("group_column"))
+        left = str(item.get("left"))
+        right = str(item.get("right"))
+        if column not in frame.columns or group_column not in frame.columns:
+            issues.append(f"contrast {left}/{right} references missing columns {column!r}, {group_column!r}")
+            contrast_p.append(item.get("p_value"))
+            continue
+        group_series = frame[group_column]
+        left_values = pd.to_numeric(frame.loc[group_series.astype(str) == left, column], errors="coerce").dropna().to_numpy(dtype=float)
+        right_values = pd.to_numeric(frame.loc[group_series.astype(str) == right, column], errors="coerce").dropna().to_numpy(dtype=float)
+        if int(item.get("n_left", -1)) != len(left_values):
+            issues.append(f"contrast {left}/{right}.n_left: reported {item.get('n_left')}, recomputed {len(left_values)}")
+        if int(item.get("n_right", -1)) != len(right_values):
+            issues.append(f"contrast {left}/{right}.n_right: reported {item.get('n_right')}, recomputed {len(right_values)}")
+        try:
+            expected_difference = float(np.mean(left_values) - np.mean(right_values))
+            expected_mean_left = float(np.mean(left_values))
+            expected_mean_right = float(np.mean(right_values))
+            for key, expected in (("mean_left", expected_mean_left), ("mean_right", expected_mean_right), ("difference", expected_difference)):
+                if key in item and not _close(expected, item.get(key)):
+                    issues.append(f"contrast {left}/{right}.{key}: reported {item.get(key)!r}, recomputed {expected!r}")
+            if _st is not None and len(left_values) >= 2 and len(right_values) >= 2:
+                result = _st.ttest_ind(left_values, right_values, equal_var=False, nan_policy="omit")
+                pooled_num = (len(left_values) - 1) * np.var(left_values, ddof=1) + (len(right_values) - 1) * np.var(right_values, ddof=1)
+                pooled_den = len(left_values) + len(right_values) - 2
+                pooled = math.sqrt(pooled_num / pooled_den) if pooled_den > 0 and pooled_num > 0 else 0.0
+                expected_effect = expected_difference / pooled if pooled > 0 else None
+                for key, expected in (("statistic", float(result.statistic)), ("p_value", float(result.pvalue)), ("effect_size", expected_effect)):
+                    if key in item and not _close(expected, item.get(key)):
+                        issues.append(f"contrast {left}/{right}.{key}: reported {item.get(key)!r}, recomputed {expected!r}")
+                se = math.sqrt(float(np.var(left_values, ddof=1)) / len(left_values) + float(np.var(right_values, ddof=1)) / len(right_values))
+                df = getattr(result, "df", None)
+                expected_ci = item.get("ci95")
+                if se > 0 and df is not None and float(df) > 0 and expected_ci:
+                    tcrit = float(_st.t.ppf(0.975, float(df)))
+                    recomputed_ci = [expected_difference - tcrit * se, expected_difference + tcrit * se]
+                    if len(expected_ci) != 2 or not all(_close(a, b) for a, b in zip(recomputed_ci, expected_ci)):
+                        issues.append(f"contrast {left}/{right}.ci95: reported {expected_ci}, recomputed {recomputed_ci}")
+        except Exception as exc:  # noqa: BLE001
+            issues.append(f"contrast {left}/{right}: recomputation raised {type(exc).__name__}: {exc}")
+        contrast_p.append(item.get("p_value"))
+    contrast_fdr = _bh_adjust(contrast_p)
+    for item, expected in zip(stats.get("contrasts") or [], contrast_fdr):
+        if "p_value_fdr" in item and not _close(expected, item.get("p_value_fdr")):
+            issues.append(f"contrast {item.get('left')}/{item.get('right')}.p_value_fdr: reported {item.get('p_value_fdr')!r}, recomputed {expected!r}")
+
+    # 6. BH-FDR group-test values.
     p_values = [t.get("p_value") for t in (stats.get("group_tests") or [])]
     adjusted = _bh_adjust(p_values)
     for test, expected in zip(stats.get("group_tests") or [], adjusted):

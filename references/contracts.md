@@ -98,6 +98,13 @@
      "alpha": 0.05, "significant_after_fdr": true,
      "assumptions": ["exploratory; per-group Shapiro-Wilk checks are reported when 3<=n<=5000; tests assume approximate normality or adequate sample size"]}
   ],
+  "contrasts": [
+    {"column": "value", "group_column": "group", "left": "treatment", "right": "control", "direction": "left - right",
+     "n_left": 24, "n_right": 24, "mean_left": 0.0, "mean_right": 0.0,
+     "difference": 0.0, "ci95": [0.0, 0.0], "mean_difference_ci95": [0.0, 0.0],
+     "test": "welch_t", "statistic": 0.0, "p_value": 0.0, "df": 0.0, "p_value_fdr": 0.0,
+     "effect_size_name": "cohen_d", "effect_size": 0.0, "alpha": 0.05, "significant_after_fdr": true}
+  ],
   "correlations": {"pearson_matrix": {}, "spearman_matrix": {}, "top_pairs": [{"a": "...", "b": "...", "pearson_r": 0.0, "spearman_r": 0.0, "n_pairwise": 150}], "target_correlations": [{"feature": "...", "n": 150, "pearson_r": 0.0, "pearson_r_ci95": [0.0, 0.0], "pearson_p": 0.0, "pearson_p_fdr": 0.0, "spearman_r": 0.0, "spearman_p": 0.0}]},
   "warnings": [], "assumptions": [], "notes": {}
 }
@@ -111,6 +118,7 @@
 - `target_correlations[].pearson_r_ci95` 为 Fisher z 近似 95% CI（n>3 且 |r|<1），不做多重性校正。
 - 以 `_outlier_iqr`/`_outlier_zscore` 结尾的列不参与数值摘要、检验与相关，避免衍生 flag 污染结果。
 - `target` 仅当为数值时计算 `target_correlations`；分类目标通常设为 `group`。
+- `contrasts` 仅由 `--contrast LEFT:RIGHT` 生成；`difference = mean(left) - mean(right)`，可重复；`--contrast` 要求已有 `--group` 与数值 `--target`。与主 `group_tests`（组名字母序）相互独立，专用于任务指定方向，避免手算翻符号；`verify` 会复算 contrast、CI、effect 与 BH-FDR。
 
 ## 5. figures.json
 
@@ -137,7 +145,7 @@
  "note": "pass=no blocking structural issue found; this gate does not prove scientific correctness."}
 ```
 
-检查项：`required_sections`, `placeholders`, `content_substance`, `task_completion`, `figure_references`, `evidence_files`, `hash_consistency`, `status_disclosure`, `numeric_traceability`, `stats_available`。缺失章节/占位符/摘要结果过短/缺失必需文件/缺失图片/证据哈希链不一致→fail；任务回答仍为草稿或未引用具体证据文件/图/表→warn；数字追溯/未登记图片→warn。`--strict` 会把 warn 直接改成 fail，并同步写入 `failed` 与计数。`hash_consistency` 核对 input → profile/cleaning → stats → 当前 cleaned.csv 的 SHA-256 与 stats shape；重新清洗后不重算 stats 会失败。`numeric_traceability` 将报告数字与 profile/stats/cleaning_log/figures/provenance 中的数值比较；不匹配可能来自派生数字、舍入或说明性阈值，需人工复核。
+检查项：`required_sections`, `placeholders`, `content_substance`, `task_completion`, `figure_references`, `evidence_files`, `hash_consistency`, `status_disclosure`, `numeric_traceability`, `stats_available`。缺失章节/占位符/摘要结果过短/缺失必需文件/缺失图片/证据哈希链不一致→fail；任务回答仍为草稿或未引用具体证据文件/图/表→warn；数字追溯/未登记图片→warn。`--strict` 会把 warn 直接改成 fail，并同步写入 `failed` 与计数。`hash_consistency` 核对 input → profile/cleaning → stats → 当前 cleaned.csv 的 SHA-256 与 stats shape；重新清洗后不重算 stats 会失败。`numeric_traceability` 将报告数字与 profile/stats/cleaning_log/figures/provenance、根目录自定义 JSON 证据（如 `supplementary_results.json`）以及 `task_brief.json` 摘录中的任务常数比较；`result.json`/`qa_report.json`/`verification_report.json`/`result_extra.json` 排除，防自证。不匹配可能来自派生数字、舍入或说明性阈值，需人工复核。
 
 `output_contract` 可为字段名列表、`required_fields`、`fields`（字符串或对象）、`schema.properties`/`properties`、普通字段→说明对象；`discover` 归一化 `required_fields`，`assemble` 对顶层必填字段做门禁。额外字段可经 `assemble --extra-result fields.json` 深度合并；`$.stats...` 引用自动解析；数组可用 `{"$map":"$.stats.group_summary","columns":{"batch":"group","count":"n"}}` 改名投影。再次 `assemble` 会递归保留之前 `result.json` 中 Agent 添加的字段（内置计算键及 `status`/`qa`/`verification`/`evidence`/`trace_id` 不允许被覆盖）。
 

@@ -40,7 +40,7 @@ from report_quality import task_answer_body, write_qa
 from task_brief import build_task_brief, format_task_brief, write_task_brief
 from verify_run import verify_run
 
-VERSION = "0.6.0"
+VERSION = "0.8.0"
 LOG = get_logger("qidi.analyze")
 
 APP_OUTPUT = Path("/app/output")
@@ -131,6 +131,24 @@ def _resolve_refs(value: Any, roots: dict[str, Any]) -> Any:
     if isinstance(value, list):
         return [_resolve_refs(child, roots) for child in value]
     return value
+
+
+def _parse_contrast_args(values: list[str] | None) -> list[tuple[str, str]] | None:
+    """Parse repeatable ``LEFT:RIGHT`` directional contrast arguments."""
+
+    if not values:
+        return None
+    contrasts: list[tuple[str, str]] = []
+    for item in values:
+        raw = str(item)
+        if ":" not in raw:
+            raise ValueError(f"--contrast must be LEFT:RIGHT, got {raw!r}")
+        left, right = raw.split(":", 1)
+        left, right = left.strip(), right.strip()
+        if not left or not right:
+            raise ValueError(f"--contrast must name both groups, got {raw!r}")
+        contrasts.append((left, right))
+    return contrasts
 
 
 def _default_out_dir(dataset_id: str) -> Path:
@@ -402,6 +420,7 @@ def do_stats(
     target: str | None = None,
     group: str | None = None,
     alpha: float = 0.05,
+    contrasts: list[tuple[str, str]] | None = None,
 ) -> dict[str, Any]:
     out = _ensure_dir(run_dir)
     prov = _read_provenance_or_error(out)
@@ -421,8 +440,11 @@ def do_stats(
         group=group,
         alpha=alpha,
         source=source,
+        contrasts=contrasts,
     )
-    prov.setdefault("parameters", {}).update({"target": target, "group": group, "alpha": alpha})
+    prov.setdefault("parameters", {}).update(
+        {"target": target, "group": group, "alpha": alpha, "contrasts": [[left, right] for left, right in (contrasts or [])]}
+    )
     prov.setdefault("commands", []).append({"command": " ".join(sys.argv), "at": now_iso(), "trace_id": get_trace_id()})
     _stage(prov, "stats", extra={"target": target, "group": group, "alpha": alpha})
     _save_prov(out, prov)
@@ -711,6 +733,11 @@ def do_assemble(
         headline["top_correlations"] = (stats.get("correlations", {}).get("top_pairs") or [])[:5]
         headline["target"] = (stats.get("parameters") or {}).get("target")
         headline["group"] = (stats.get("parameters") or {}).get("group")
+        if stats.get("contrasts"):
+            headline["contrasts"] = [
+                {key: item.get(key) for key in ("column", "left", "right", "difference", "ci95", "p_value", "p_value_fdr", "effect_size", "effect_size_name")}
+                for item in stats["contrasts"]
+            ]
         if stats.get("correlations", {}).get("target_correlations"):
             headline["top_target_correlations"] = stats["correlations"]["target_correlations"][:5]
 
@@ -953,6 +980,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--target", default=None)
     p.add_argument("--group", default=None)
     p.add_argument("--alpha", type=float, default=0.05)
+    p.add_argument("--contrast", action="append", default=None, metavar="LEFT:RIGHT", help="directional group contrast left-right for the target; repeatable")
 
     p = sub.add_parser("figures", parents=[common], help="generate EDA figures")
     p.add_argument("--run-dir", required=True)
@@ -994,6 +1022,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--target", default=None)
     p.add_argument("--group", default=None)
     p.add_argument("--alpha", type=float, default=0.05)
+    p.add_argument("--contrast", action="append", default=None, metavar="LEFT:RIGHT", help="directional group contrast left-right for the target; repeatable")
     p.add_argument("--clean-config", default=None)
     p.add_argument("--language", choices=["zh", "en"], default="zh")
     p.add_argument("--title", default=None)
@@ -1064,7 +1093,7 @@ def cmd_clean(args: argparse.Namespace) -> int:
 
 
 def cmd_stats(args: argparse.Namespace) -> int:
-    do_stats(args.run_dir, target=args.target, group=args.group, alpha=args.alpha)
+    do_stats(args.run_dir, target=args.target, group=args.group, alpha=args.alpha, contrasts=_parse_contrast_args(args.contrast))
     return 0
 
 
@@ -1125,7 +1154,7 @@ def cmd_pipeline(args: argparse.Namespace) -> int:
     else:
         # Still record an explicit zero-step cleaning log and a cleaned copy.
         do_clean(out, config_path=None)
-    do_stats(out, target=args.target, group=args.group, alpha=args.alpha)
+    do_stats(out, target=args.target, group=args.group, alpha=args.alpha, contrasts=_parse_contrast_args(args.contrast))
     do_figures(out)
     do_report(out, language=args.language, title=args.title, citation=args.citation, task_goal=args.task_goal)
     qa = do_qa(out, strict=args.strict)

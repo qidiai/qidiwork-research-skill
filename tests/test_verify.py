@@ -44,6 +44,8 @@ def _run_pipeline(tmp_path: Path, data: Path, run: Path) -> int:
             "value",
             "--group",
             "group",
+            "--contrast",
+            "treatment:control",
             *_logs(tmp_path),
         ]
     )
@@ -59,6 +61,9 @@ def test_verify_passes_and_detects_stats_point_and_cleaned_tampering(tmp_path: P
     assert report["summary"] == {"pass": 7, "fail": 0}
     checks = {item["id"]: item for item in report["checks"]}
     assert set(checks) == {"required_artifacts", "input_integrity", "hash_chain", "clean_replay", "row_audit", "stats_recompute", "figure_points"}
+    contrast = read_json(run / "stats.json")["contrasts"][0]
+    assert contrast["left"] == "treatment" and contrast["right"] == "control"
+    assert contrast["difference"] > 0 and contrast["ci95"][0] < contrast["difference"] < contrast["ci95"][1]
     result = read_json(run / "result.json")
     assert result["verification"]["passed"] is True
     assert result["summary"]["verification_passed"] is True

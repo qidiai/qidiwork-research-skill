@@ -57,6 +57,7 @@ python /skills/weekly-skill/scripts/analyze.py pipeline \
 
 - SQLite 单表自动选；多表用 `--table <表名>`，联表/聚合/行号查询直接用 `--sql "SELECT ... JOIN ..."`（只读连接，仅接受 `SELECT` / `WITH`）。多表配合 `--sql` 不需要再给 `--table`。`--sql` 会贯穿 `profile`、`clean`（清洗的是查询结果，不是原始表）、`provenance` 与独立核验，不能被后续步骤丢掉。
 - 未给 `target/group` 时会使用 `profile` 候选提示作启发式选择；**必须对照 `task.md` 验证**，不确定时显式传入，不可把候选当事实。
+- 任务指定方向（如“high 减 low”“treatment − control”）时，加 `--contrast LEFT:RIGHT`（可重复）。`stats.json` 会生成 `contrasts[]`：`left/right`、`n_left/n_right`、`mean_left/mean_right`、`difference`、`ci95`、`mean_difference_ci95`、`p_value`、`p_value_fdr`、`effect_size`；报告也会直接列出“left − right”，**不要自己写脚本翻符号或手改报告数字**。
 - `pipeline` 输出 `profile.json/md`、`source_snapshot.csv`（原始数据快照，含 `_source_row`）、`task_brief.json/md`（`task.md` 问题摘录、契约必填字段）、`cleaned.csv`、`cleaning_log.json`、`row_audit.csv`（源数据行 → 分析行，保留/移除与步骤原因）、`stats.json`、相关矩阵 CSV、`figures/*.png + figures.json + figures/target_scatter_points.csv`、`report.md`、`qa_report.json`、`verification_report.json/md`、`audit_trail.md`、`reproduce.md`、`code/`（运行时脚本、requirements 与清洗配置快照）、`provenance.json`、`result.json`。退出码 0 = 草稿生成且非严格 QA、独立核验无阻断；2 = 有阻断；1 = 命令失败。
 
 **`pipeline` 默认只产出 `partial` 通用 EDA 草稿，不是成品。** 最终必须按第 4 节完成并过严格 QA。
@@ -80,7 +81,7 @@ python -c "import json; d=json.load(open('<run_dir>/stats.json')); print([(t['co
 ```bash
 python /skills/weekly-skill/scripts/analyze.py profile --input <数据> --out <run_dir> [--table <表>] [--sql "SELECT ..."]
 python /skills/weekly-skill/scripts/analyze.py clean --run-dir <run_dir> [--config <清洗配置>]
-python /skills/weekly-skill/scripts/analyze.py stats --run-dir <run_dir> --target <列> --group <列> [--alpha 0.05]
+python /skills/weekly-skill/scripts/analyze.py stats --run-dir <run_dir> --target <列> --group <列> [--alpha 0.05] [--contrast LEFT:RIGHT ...]
 python /skills/weekly-skill/scripts/analyze.py figures --run-dir <run_dir> [--target <列>] [--group <列>]
 python /skills/weekly-skill/scripts/analyze.py report --run-dir <run_dir> --language zh --task-goal "<目标>"
 python /skills/weekly-skill/scripts/analyze.py qa --run-dir <run_dir> [--report <报告路径>] [--strict]
@@ -89,7 +90,7 @@ python /skills/weekly-skill/scripts/analyze.py assemble --run-dir <run_dir> --st
 ```
 
 - **清洗**：默认零清洗。没有明确理由不要清洗；必须清洗时写显式 JSON 配置（参考 `templates/clean_config.example.json`）。每步记录 `rows_before/after`、`cells_changed`、`columns_affected`、`detail`；未知 op / 缺列直接报错。缺失机制、异常值、填补或删除理由写进报告。`coerce_numeric` 会把数字文本真正转成数值 dtype。使用 `--sql` 时，`clean` 读取并清洗 SQL 查询结果，查询文本同时写入 `profile.json`、`cleaning_log.json` 与 `provenance.json`。**重新执行 `clean` 后必须重跑 `stats` → `figures` → `report` → `qa`（或重新跑 `pipeline`）；否则 stats 与 cleaned.csv 哈希不一致，success 会被阻断。**
-- **统计**：数值摘要、类别摘要、分组样本量；两组 Welch t + Cohen's d，≥3 组单因素 ANOVA + eta²；附 Levene、Kruskal-Wallis 参考、分组 Shapiro-Wilk（3≤n≤5000）与近似 95% CI（两组均值差、目标 Pearson r；不校正多重比较）。p 值做 BH-FDR。`stats.json` 的 `warnings` / `assumptions` / `normality_warning` 必须带进解释。
+- **统计**：数值摘要、类别摘要、分组样本量；两组 Welch t + Cohen's d，≥3 组单因素 ANOVA + eta²；附 Levene、Kruskal-Wallis 参考、分组 Shapiro-Wilk（3≤n≤5000）与近似 95% CI（两组均值差、目标 Pearson r；不校正多重比较）。p 值做 BH-FDR。`stats.json` 的 `warnings` / `assumptions` / `normality_warning` 必须带进解释。任务指定方向时用 `--contrast LEFT:RIGHT`，直接得到该方向的 difference、CI、效果量与 p，避免在不同方向间翻符号。
 - **图**：使用 `figures/` 相对路径，图表登记到 `figures.json`；任务特定图必须写入 `figures/` 并在报告引用/证据登记。图内标签用英文或原列名避免缺字。
 - **报告**：`report.md` 草稿里必须保留必需章节：摘要、任务回答、数据与方法、数据质量、结果、图表、异常与限制、不确定性、复现证据。`--report-name` 可改文件名，`qa` / `assemble` 会沿用 provenance 里的报告名。
 - **独立核验**：`verify` 不信任已有日志，而是重读原始输入、重放清洗、用独立公式复算数值摘要/分组统计/相关/BH-FDR、核对每条源行审计和散点图的每个点。通过返回 0，任何一项不一致返回 2 并写入 `verification_report.json/md`；`assemble` 也会自动运行它。
@@ -101,12 +102,13 @@ python /skills/weekly-skill/scripts/analyze.py assemble --run-dir <run_dir> --st
 - 必须报告样本量、效应量、不确定性和限制；Shapiro-Wilk p<0.05 时说明参数检验可能对非正态敏感，可参考 Kruskal-Wallis 或后续秩检验。
 - 数值追溯是**整份证据中的近似出现检查**，不是语义绑定；关键结论仍需逐项复算、人工核对。`numeric_traceability` 有未匹配数字时，最终严格 QA 不会放行。
 - 不得编造数据、指标、显著性、引用、用户反馈或官方成绩；未运行的实验写“未运行”。
+- 不要通读 Skill 源码来猜 QA/verify 行为。先看 `qa_report.json` / `verification_report.json` 的 `failed`、`detail`、`evidence`；常见修复：数字必须出现在证据值中（派生值写入自定义证据 JSON，或用 `--contrast` 得到目标方向）、任务回答必须引用具体证据文件/图/表、先清零 warnings 再 assemble。
 
 ## 4. 把草稿变成成品（硬门槛）
 
 1. 打开 `report.md`，把 **`## 任务回答`** 中的草稿文字替换为逐项回答（中文/英文标题均可：`## Task answers`）。草稿中已带入 `task_brief` 摘录的问题/要求与 `output_contract` 必填字段，逐项核对、不要漏答。每项写清：问题 → 结论 → 关键数值/证据位置 → 限制；**必须引用具体证据文件（如 `stats.json`）、图号或表号**，不要只写“见结果”。（QA 的 `task_completion` 会检查是否有具体证据引用；最终答案也会写入 `result.json.results.task_answers`。）
 2. 删除报告中的草稿标记：状态行的「自动 EDA 草稿 / Automatic EDA draft」、不确定性里的「通用 EDA 草稿 / generic EDA draft」以及「任务回答草稿 / Task-answer draft」。
-3. 若任务需要回归、分类、时间序列、敏感性分析或额外检验，自己写补充脚本到 run 目录（或在报告引用其输出），把脚本/结果作为证据登记；不要声称本工具自动完成了这些。
+3. 若任务需要回归、分类、时间序列、敏感性分析或额外检验，自己写补充脚本到 run 目录（或在报告引用其输出），把脚本/结果作为证据登记；不要声称本工具自动完成了这些。**如果只是重复核对均值、检验、CI 或相关系数，直接运行 `verify`/`assemble` 即可（它们已独立重放清洗和统计），不要为此再写一个完整复算脚本**；只有任务明确要求额外模型/检验、敏感性分析或自定义派生量时，才写补充脚本并把其数字登记为证据（自定义 JSON 也会被数字追溯识别）。
 4. 运行严格检查与封装：
 
 ```bash
@@ -122,6 +124,7 @@ python /skills/weekly-skill/scripts/analyze.py assemble --run-dir <run_dir> --st
 - 独立核验的 `input_integrity`（含 `source_snapshot.csv` 逐值比对）、`hash_chain`、`clean_replay`、`row_audit`、`stats_recompute`、`figure_points` 任何一项 fail 都会把 `success` 降级为 `partial`；它验证的是输入→清洗→行映射→统计→散点的可复算性，不替代研究设计判断。
 - 最终输出还要保留证据包：`source_snapshot.csv`、`code/`、`code/manifest.json`、`reproduce.md`、`audit_trail.md`；它们由 `assemble` 生成并登记进 `result.json.evidence`，对应官方任务书的“原始快照、规则表、日志、代码和版本”要求。
 - 只有 `qa --strict` 0 warning / 0 fail、报告已填任务回答且独立核验 7/7 通过时，才可 final `status=success`。
+- **`assemble --status success` 是最后一步。** 成功后不要再改报告、结果或任何证据文件，也不要运行会追加 provenance 的 `qa`/`verify` 后手工改哈希；若必须修改，改完后重新跑 `qa --strict` 与 `assemble --status success`（`assemble` 会重算全部哈希）。不要手工编辑 `result.json.evidence` 中的哈希。报告中的 trace_id/命令只是报告生成时的快照，后续历史以 `provenance.json` 为准，不需要为了更新它们去改报告。
 - `result.json.summary.n_rows/n_columns` 是**分析样本**（清洗后）；`raw_n_rows/raw_n_columns` 是原表。报告同时写清洗前后样本量，引用时不要混用。
 
 ## 5. 输出契约与平台提交

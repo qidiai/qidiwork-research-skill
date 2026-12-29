@@ -447,6 +447,27 @@ def build_report(
                         )
                     )
                     lines.append("")
+                contrasts = [item for item in (stats.get("contrasts") or []) if not item.get("skipped")]
+                if contrasts:
+                    lines.append(
+                        _t(
+                            is_zh,
+                            "**定向对比（left − right，按 `--contrast` 指定顺序；双侧 Welch t；p 值未校正，多重对比另见 BH-FDR）**",
+                            "**Directional contrasts (left − right, in the order supplied to `--contrast`; two-sided Welch t; unadjusted p; BH-FDR also reported)**",
+                        )
+                    )
+                    lines.append("")
+                    lines.append("| contrast | n_left | n_right | mean_left | mean_right | difference | 95% CI | Welch p | p_fdr | Cohen's d |")
+                    lines.append("|---|---:|---:|---:|---:|---:|---|---:|---:|---:|")
+                    for item in contrasts[:12]:
+                        ci = item.get("ci95") or item.get("mean_difference_ci95") or [None, None]
+                        ci_text = f"[{_fmt(ci[0])}, {_fmt(ci[1])}]" if len(ci) == 2 else "—"
+                        lines.append(
+                            f"| {item.get('left')} − {item.get('right')} | {item.get('n_left')} | {item.get('n_right')} | "
+                            f"{_fmt(item.get('mean_left'))} | {_fmt(item.get('mean_right'))} | {_fmt(item.get('difference'))} | "
+                            f"{ci_text} | {_fmt_p(item.get('p_value'))} | {_fmt_p(item.get('p_value_fdr'))} | {_fmt(item.get('effect_size'))} |"
+                        )
+                    lines.append("")
                 lines.append(_t(is_zh, "_分组检验为探索性；分组 Shapiro-Wilk 结果见 `stats.json` 的 `normality_checks`，p 值为 BH-FDR 校正后结果；显著不等于因果。_", "_Group tests are exploratory; per-group Shapiro-Wilk results are in `stats.json` under `normality_checks`; p-values are BH-FDR adjusted; significance is not causation._"))
                 lines.append("")
             else:
@@ -573,7 +594,13 @@ def build_report(
         lines.append("")
         commands = provenance.get("commands") or []
         command_text = commands[-1].get("command") if commands and isinstance(commands[-1], dict) else provenance.get("command")
-        lines.append(_t(is_zh, f"- 运行 trace_id：`{provenance.get('trace_id')}`；最近命令：`{command_text}`；开始时间：{provenance.get('started_at')}。", f"- trace_id: `{provenance.get('trace_id')}`; latest command: `{command_text}`; started_at: {provenance.get('started_at')}."))
+        lines.append(
+            _t(
+                is_zh,
+                f"- 报告生成时的运行 trace_id：`{provenance.get('trace_id')}`；报告生成时最近命令：`{command_text}`；开始时间：{provenance.get('started_at')}。后续封装命令与完整历史以 `provenance.json` 为准，无需为更新此处而改动报告。",
+                f"- Trace id at report generation: `{provenance.get('trace_id')}`; last command at report generation: `{command_text}`; started_at: {provenance.get('started_at')}. Later assembly commands and full history are authoritative in `provenance.json`; do not edit the report just to update this line.",
+            )
+        )
         versions = provenance.get("versions", {})
         if versions:
             lines.append(_t(is_zh, "- 软件版本：", "- Software versions: ") + "; ".join(f"{k}={v}" for k, v in versions.items() if k != "cwd") + ".")

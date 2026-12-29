@@ -2,13 +2,14 @@
 
 面向科研数据工作的 Agent Skill：把 CSV / TSV / JSON / SQLite 表格，按 **输入快照 → 自动发现输入 → 数据剖析 → 规则清洗 → 统计检验 → 图表 → 证据化报告 → 质量 Rail → 独立复算 → 结果封装** 做成可复核、可重跑的分析。
 
-**当前状态：v0.6.0（2026-12-29），本地验证版；公开仓库：<https://github.com/qidiai/qidiwork-research-skill>。** 官方 12 月赛 attempt 185858（v0.2.0）总得分 **73/100**；逐项扣分明细未公开。v0.3.0 的后续提交因平台模型网关 HTTP 400 未出分（官方确认非提交格式问题）；v0.6.0 待提交。三组基线数字尚未产生，详见 [docs/KNOWN-ISSUES.md](docs/KNOWN-ISSUES.md)。
+**当前状态：v0.8.0（2026-12-29），本地验证版；公开仓库：<https://github.com/qidiai/qidiwork-research-skill>。** 官方 12 月赛 attempt 185858（v0.2.0）总得分 **73/100**；逐项扣分明细未公开。v0.3.0 的后续提交因平台模型网关 HTTP 400 未出分（官方确认非提交格式问题）；v0.8.0 待提交。已完成一个本地单任务对照试点（基线 vs Skill v0.6/v0.7/v0.8，见 [docs/BENCHMARK-2026-12-29.md](docs/BENCHMARK-2026-12-29.md)），不是官方成绩；三组官方/正式对照仍未跑。详见 [docs/KNOWN-ISSUES.md](docs/KNOWN-ISSUES.md)。
 
 ## 已验证的事实（2026-12-29，本地 Python 3.12）
 
 - **56 项测试全部通过**：`python -m pytest tests -q`。
 - 5 个本地演示（Concrete、Iris、Wine、合成 messy 清洗、Iris SQLite）由 `examples/run_demos.py` 复现；均为通用 EDA 草稿，`result.json` 默认 `partial`，不能冒充任务特定答案。每次运行都独立重放清洗、复算统计、核对行审计、原始快照与散点图点，7/7 通过；同时生成 `source_snapshot.csv`、`code/`、`reproduce.md`、`audit_trail.md`。
 - 任务闭环：给定 `task.md` 时自动生成 `task_brief.json/md`，把问题/要求与 `output_contract` 必填字段写入 `discover` 摘要和报告草稿；最终回答写入 `report.md` 并回填 `result.json.results.task_answers`。QA 要求任务回答引用具体证据文件、图或表。
+- 本地对照试点（Concrete，单次）：baseline 2.95 分钟/23 次模型请求/13 文件；Skill v0.6 11.65 分钟/59 次请求 → v0.7 6.33 分钟/37 次 → v0.8 4.57 分钟/23 次（QA 9/9、verify 7/7、数值全对）。v0.8 的模型请求已与基线持平，但墙钟仍是基线约 1.5 倍，换取更完整的可核验证据；结论与限制见 [docs/BENCHMARK-2026-12-29.md](docs/BENCHMARK-2026-12-29.md)。
 - 公开 UCI 数据与 SQLite 端到端运行通过：Concrete 1030×9、Iris 150×5、Wine 178×14；合成 messy 清洗 26→24 行、缺失 2→0、去重 2 行、异常 1 个标记并缩尾。
 - 本地验证包含输入自动发现、任务回答门槛、严格最终 QA、raw/analyzed 样本量区分、分组 Shapiro-Wilk 与 95% CI、SQLite 只读 SQL 防护、多表 JOIN 血缘、原始快照、代码快照、独立复算与篡改检测。
 - 线上匿名 GitHub API 已确认仓库 `private=false`，根目录含 `SKILL.md`、`LICENSE`（Apache-2.0）。
@@ -76,6 +77,8 @@ python scripts/analyze.py pipeline \
   --target species
 ```
 
+任务指定方向（例如 high 减 low）时加 `--contrast high:low`（可重复）。`stats.json` 会给出定向的 `difference`、`ci95`、`p_value`、`effect_size`，报告直接列出“left − right”，无需自己翻符号。
+
 产出：`profile.json/md`、`source_snapshot.csv`（原始数据快照，含 `_source_row`）、`task_brief.json/md`（`task.md` 问题摘录与契约字段）、`cleaned.csv`、`cleaning_log.json`、`row_audit.csv`（源数据行 → 分析行、保留/移除原因）、`stats.json`、`correlation_*.csv`、`figures/*.png + figures.json + figures/target_scatter_points.csv`、`report.md`、`qa_report.json`、`verification_report.json/md`、`audit_trail.md`、`reproduce.md`、`code/`（运行时脚本与配置快照）、`provenance.json`、`result.json`。
 
 ### 3. 按 `task.md` 完成任务并收尾
@@ -97,7 +100,7 @@ python scripts/analyze.py assemble --run-dir <run_dir> --status success
 - 任务回答必须包含实质文字，并引用具体证据文件（如 `stats.json`）、图号或表号；仅写“见结果”或空泛结论会在 QA 中记 warn，严格检查阻断；
 - `qa_report.json` 缺失、报告在 QA 后被改动，都会在 `assemble` 时被重新检查；
 - QA 还会核对 `input → cleaning → stats → cleaned.csv` 的哈希链与 stats 行列数；重新 `clean` 后没有重算 `stats` 时会直接判 fail，不能继续 `success`；
-- 独立核验会重读原始输入、重放清洗、复算统计量和 BH-FDR、核对 `row_audit.csv` 和每个散点；任何一项被篡改或陈旧，`assemble` 都会降级为 `partial` 并返回 2；
+- 独立核验会重读原始输入、重放清洗、复算统计量、定向对比和 BH-FDR、核对 `row_audit.csv` 和每个散点；任何一项被篡改或陈旧，`assemble` 都会降级为 `partial` 并返回 2；
 - `assemble` 还会写原始数据快照、`code/` 代码与清洗配置快照、`reproduce.md` 和 `audit_trail.md`，覆盖官方任务书要求的“原始快照、规则表、日志、代码和版本”；`verify` 校验 `source_snapshot.csv` 与原始读入逐值一致；最终任务回答同时写入 `result.json.results.task_answers`（含 `status=draft|final|missing`、来源和正文）。
 - `pipeline` 默认只产出 `partial` 草稿；`pipeline --status success` 若严格 QA 不通过同样会降级并非零退出。
 
@@ -116,7 +119,7 @@ python scripts/analyze.py assemble --run-dir <run_dir> --status success --extra-
 - 组间比较：两组 Welch t + Cohen's d；≥3 组单因素 ANOVA + eta²；附 Levene、Kruskal-Wallis 参考与分组 Shapiro-Wilk 检查（3≤n≤5000；不显著不等于正态）。
 - 95% 置信区间：两组均值差用 Welch 自由度与 t 临界值；目标变量 Pearson r 用 Fisher z 近似（n>3 且 |r|<1）；均未做多重比较校正。
 - BH-FDR：用于分组检验与目标相关；统计显著不等于重要或因果。
-- QA 是结构/证据/数字追溯门禁，不证明科学正确或研究设计合理；`numeric_traceability` 是数值出现检查，不能替代逐项复算。
+- QA 是结构/证据/数字追溯门禁，不证明科学正确或研究设计合理；`numeric_traceability` 是数值出现检查，不能替代逐项复算。它读取 `profile/stats/cleaning_log/figures/provenance`、根目录自定义 JSON 证据（如 `supplementary_results.json`）以及 `task_brief` 中的任务常数；不读取 `result/qa_report/verification_report/result_extra` 里由 Agent 自行填写的数字。
 - `verify` 是独立一致性核验：原始输入 → 清洗重放 → 行审计 → 统计复算 → 散点回查；它能发现数据/统计/图表被改动，但仍不能判断研究设计、因果推断或业务口径是否正确。
 
 ## 打包

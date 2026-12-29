@@ -2,6 +2,14 @@
 
 按时间倒序记录。格式：日期 / 变更 / 原因 / 验证。
 
+## 2026-12-29 — v0.8.0：定向对比与本地对照试点驱动的效率修复
+
+- **本地公平对照试点（Concrete，单任务单次，非官方）**：baseline 2.95 分钟 / 23 次模型请求 / 25 次工具调用 / 13 文件，全部数值正确；Skill v0.6 11.65 分钟 / 59 / 65 / 53 文件，数值正确、QA 9/9、verify 7/7；v0.7 6.33 分钟 / 37 / 44；v0.8 4.57 分钟 / 23 / 29。v0.8 模型请求与基线持平，墙钟约 1.5×，换取独立复算、逐行审计与完整证据包。完整方法、数值与限制见 [`docs/BENCHMARK-2026-12-29.md`](BENCHMARK-2026-12-29.md)；任务输入与真值在 `benchmarks/pilot-20261229/`。**不是官方分数，也不能据此宣称质量/效率已稳定胜过基线。**
+- **`--contrast LEFT:RIGHT`**：`stats`/`pipeline` 新增可重复定向对比，要求数值 target 与 group；输出 `contrasts[]`（left/right、n、means、difference、Welch t/p、BH-FDR、Cohen's d、95% CI）。报告直接列出 left − right；verify 复算 contrast；解决 v0.6 试点里 Agent 手写 supplementary 脚本翻 high-low 符号、进而触发 numeric_traceability 的问题。验证：56 tests；`high:low` 得到 +27.892、CI [26.598, 29.185]、d=2.816；stats_recompute 覆盖 contrast/CI/FDR。
+- **numeric_traceability 兼容合法证据**：纳入根目录自定义 JSON（如 `supplementary_results.json`）与 `task_brief` 中的任务常数（如 40 MPa 阈值）；仍排除 `result/qa_report/verification_report/result_extra`，避免结果封装自身数字自证。QA 失败提示补充 `--contrast` 与自定义证据指引。验证：56 tests。
+- **效率与收尾规则**：报告中的 trace/命令注明是“报告生成时”快照，后续以 provenance 为准；SKILL 明确不要通读源码、不要为了重复核对再写完整复算脚本（verify 已独立重算）、`assemble --status success` 是最后一步、不得手工刷新哈希；如果必须改，重跑 assemble。试点中 Agent 因 trace/哈希不同步而手工补 hash 的路径因此被提示消除。
+- **版本与验证**：`VERSION = 0.8.0`；`python -m pytest tests -q` → **56 passed**；5 个 demo 全部 `ALL_OK`；本地 benchmark 使用同一模型/任务/工具，原始输出保留在仓库外。
+
 ## 2026-12-29 — v0.6.0：task.md 问题摘录、证据引用门禁与结果回填任务回答
 
 - **任务答案闭环**：此前 `report.md` 只放通用占位文字，`task.md` 的具体问题与 `output_contract` 字段需要 Agent 自己重新翻找；最终答案只留在 Markdown，`result.json` 不含正文。v0.6.0 新增 `scripts/task_brief.py`，在 profile 阶段机械摘录任务问题/要求（最多 8 条）与契约必填字段，写 `task_brief.json/md`，`discover` 文本显示 4 条摘录与字段，`--json` 增加摘要；报告草稿的「任务回答」启动即列出问题与必填字段。
