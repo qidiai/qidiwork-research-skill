@@ -2,14 +2,14 @@
 
 面向科研数据工作的 Agent Skill：把 CSV / TSV / JSON / SQLite 表格，按 **输入快照 → 自动发现输入 → 数据剖析 → 规则清洗 → 统计检验 → 图表 → 证据化报告 → 质量 Rail → 独立复算 → 结果封装** 做成可复核、可重跑的分析。
 
-**当前状态：v0.4.0（2026-12-29），本地验证版；公开仓库：<https://github.com/qidiai/qidiwork-research-skill>。** 官方 12 月赛 attempt 185858（v0.2.0）总得分 **73/100**；逐项扣分明细未公开。v0.3.0 的后续提交因平台模型网关 HTTP 400 未出分（官方确认非提交格式问题）；v0.4.0 待提交。三组基线数字尚未产生，详见 [docs/KNOWN-ISSUES.md](docs/KNOWN-ISSUES.md)。
+**当前状态：v0.5.0（2026-12-29），本地验证版；公开仓库：<https://github.com/qidiai/qidiwork-research-skill>。** 官方 12 月赛 attempt 185858（v0.2.0）总得分 **73/100**；逐项扣分明细未公开。v0.3.0 的后续提交因平台模型网关 HTTP 400 未出分（官方确认非提交格式问题）；v0.5.0 待提交。三组基线数字尚未产生，详见 [docs/KNOWN-ISSUES.md](docs/KNOWN-ISSUES.md)。
 
 ## 已验证的事实（2026-12-29，本地 Python 3.12）
 
 - **56 项测试全部通过**：`python -m pytest tests -q`。
-- 5 个本地演示（Concrete、Iris、Wine、合成 messy 清洗、Iris SQLite）由 `examples/run_demos.py` 复现；均为通用 EDA 草稿，`result.json` 默认 `partial`，不能冒充任务特定答案。每次运行都独立重放清洗、复算统计、核对行审计与散点图点，7/7 通过。
+- 5 个本地演示（Concrete、Iris、Wine、合成 messy 清洗、Iris SQLite）由 `examples/run_demos.py` 复现；均为通用 EDA 草稿，`result.json` 默认 `partial`，不能冒充任务特定答案。每次运行都独立重放清洗、复算统计、核对行审计、原始快照与散点图点，7/7 通过；同时生成 `source_snapshot.csv`、`code/`、`reproduce.md`、`audit_trail.md`。
 - 公开 UCI 数据与 SQLite 端到端运行通过：Concrete 1030×9、Iris 150×5、Wine 178×14；合成 messy 清洗 26→24 行、缺失 2→0、去重 2 行、异常 1 个标记并缩尾。
-- 本地验证包含输入自动发现、任务回答门槛、严格最终 QA、raw/analyzed 样本量区分、分组 Shapiro-Wilk 与 95% CI、SQLite 只读 SQL 防护、多表 JOIN 血缘、独立复算与篡改检测。
+- 本地验证包含输入自动发现、任务回答门槛、严格最终 QA、raw/analyzed 样本量区分、分组 Shapiro-Wilk 与 95% CI、SQLite 只读 SQL 防护、多表 JOIN 血缘、原始快照、代码快照、独立复算与篡改检测。
 - 线上匿名 GitHub API 已确认仓库 `private=false`，根目录含 `SKILL.md`、`LICENSE`（Apache-2.0）。
 
 > 以上是**工程验证与公开数据示例**，不是平台自动评分，也不是相对白板 Agent / 简单 Prompt / Top SKILL 的增益。三组对照尚未实测。
@@ -75,7 +75,7 @@ python scripts/analyze.py pipeline \
   --target species
 ```
 
-产出：`profile.json/md`、`cleaned.csv`、`cleaning_log.json`、`row_audit.csv`（源数据行 → 分析行、保留/移除原因）、`stats.json`、`correlation_*.csv`、`figures/*.png + figures.json + figures/target_scatter_points.csv`、`report.md`、`qa_report.json`、`verification_report.json/md`、`provenance.json`、`result.json`。
+产出：`profile.json/md`、`source_snapshot.csv`（原始数据快照，含 `_source_row`）、`cleaned.csv`、`cleaning_log.json`、`row_audit.csv`（源数据行 → 分析行、保留/移除原因）、`stats.json`、`correlation_*.csv`、`figures/*.png + figures.json + figures/target_scatter_points.csv`、`report.md`、`qa_report.json`、`verification_report.json/md`、`audit_trail.md`、`reproduce.md`、`code/`（运行时脚本与配置快照）、`provenance.json`、`result.json`。
 
 ### 3. 按 `task.md` 完成任务并收尾
 
@@ -96,6 +96,7 @@ python scripts/analyze.py assemble --run-dir <run_dir> --status success
 - `qa_report.json` 缺失、报告在 QA 后被改动，都会在 `assemble` 时被重新检查；
 - QA 还会核对 `input → cleaning → stats → cleaned.csv` 的哈希链与 stats 行列数；重新 `clean` 后没有重算 `stats` 时会直接判 fail，不能继续 `success`；
 - 独立核验会重读原始输入、重放清洗、复算统计量和 BH-FDR、核对 `row_audit.csv` 和每个散点；任何一项被篡改或陈旧，`assemble` 都会降级为 `partial` 并返回 2；
+- `assemble` 还会写原始数据快照、`code/` 代码与清洗配置快照、`reproduce.md` 和 `audit_trail.md`，覆盖官方任务书要求的“原始快照、规则表、日志、代码和版本”；`verify` 校验 `source_snapshot.csv` 与原始读入逐值一致。
 - `pipeline` 默认只产出 `partial` 草稿；`pipeline --status success` 若严格 QA 不通过同样会降级并非零退出。
 
 ### 4. 输出契约

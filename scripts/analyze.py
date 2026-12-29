@@ -28,6 +28,7 @@ import pandas as pd
 
 from clean_data import CleaningError, clean_file
 from eda_stats import analyze_stats_dataframe, stats_file
+from evidence_bundle import write_audit_trail, write_code_snapshot, write_reproduce_notes, write_source_snapshot
 from experience_bank import suggest_for_profile
 from input_discovery import InputDiscoveryError, discover_inputs, format_discovery
 from make_figures import make_figures
@@ -38,7 +39,7 @@ from report_builder import build_report
 from report_quality import write_qa
 from verify_run import verify_run
 
-VERSION = "0.4.0"
+VERSION = "0.5.0"
 LOG = get_logger("qidi.analyze")
 
 APP_OUTPUT = Path("/app/output")
@@ -330,6 +331,7 @@ def do_profile(
     profile = profile_dataframe(frame, meta, dataset_id=dataset_id)
     hints = suggest_for_profile(profile)
     profile["experience_hints"] = hints
+    profile["dataset"]["snapshot"] = write_source_snapshot(frame, out)
     write_json(out / "profile.json", profile)
     (out / "profile.md").write_text(profile_markdown(profile), encoding="utf-8")
     prov = {
@@ -516,6 +518,7 @@ def _artifact_evidence(run_dir: Path, *, report_name: str = "report.md") -> dict
     roles = {
         "profile.md": "human-readable data profile",
         "profile.json": "machine-readable data profile",
+        "source_snapshot.csv": "raw input rows with 1-based _source_row (parsed values; raw file hash is authoritative)",
         "cleaning_log.json": "cleaning rules and step-by-step changes",
         "cleaned.csv": "cleaned analysis table",
         "row_audit.csv": "source row -> analysis row audit (kept/removed and reason)",
@@ -526,6 +529,9 @@ def _artifact_evidence(run_dir: Path, *, report_name: str = "report.md") -> dict
         "qa_report.json": "report quality checks",
         "verification_report.json": "independent verification checks",
         "verification_report.md": "human-readable verification report",
+        "audit_trail.md": "commands, stages, cleaning, QA and verification index",
+        "reproduce.md": "reproduction and verification instructions",
+        "code/manifest.json": "runtime code snapshot manifest",
         "provenance.json": "commands, versions, input/output hashes",
         "result.json": "machine-readable result envelope",
     }
@@ -646,6 +652,11 @@ def do_assemble(
     elif status == "success":
         status = "partial"
         note = ((note + " ") if note else "") + "Independent verification skipped: profile, stats, cleaned.csv or report is missing."
+
+    # do_verify writes its stage and command to disk. Reload so the final
+    # assemble stage and audit trail do not overwrite that history.
+    if verification is not None and (out / "provenance.json").exists():
+        prov = _read_provenance_or_error(out)
 
     source: dict[str, Any] = {"input": dict(prov.get("input") or {})}
     if prov.get("citation"):
@@ -808,10 +819,51 @@ def do_assemble(
         result["summary"]["note"] = note
         result["exceptions"].append(closure_note)
 
-    # Record the final assemble status before hashing evidence so result.json
-    # and provenance.json describe the same final state.
+    # Record the final assemble status before writing the evidence bundle so
+    # provenance, audit trail and the result describe the same final state.
     _stage(prov, "assemble", extra={"status": status, "result": result_name})
     _save_prov(out, prov)
+
+    # Reproducibility bundle: raw snapshot is written during profile; here we
+    # add the runtime code snapshot, replay instructions and readable audit
+    # trail. These satisfy the task contract's "raw snapshot, rules, logs,
+    # code and versions" evidence requirement.
+    code_info: dict[str, Any] | None = None
+    try:
+        code_info = write_code_snapshot(
+            out,
+            scripts_dir=Path(__file__).resolve().parent,
+            version=VERSION,
+            cleaning=cleaning,
+            provenance=prov,
+            result_status=status,
+        )
+        write_reproduce_notes(out, version=VERSION, cleaning=cleaning, provenance=prov, result_status=status)
+        write_audit_trail(
+            out,
+            version=VERSION,
+            profile=profile,
+            cleaning=cleaning,
+            stats=stats,
+            qa=qa,
+            verification=verification,
+            provenance=prov,
+            result_status=status,
+            code_info=code_info,
+        )
+    except Exception as exc:  # noqa: BLE001
+        bundle_error = f"Reproducibility bundle failed: {type(exc).__name__}: {exc}"
+        LOG.exception("could not write reproducibility evidence bundle")
+        result["exceptions"].append(bundle_error)
+        if status == "success":
+            status = "partial"
+            note = ((note + " ") if note else "") + bundle_error
+            result["status"] = "partial"
+            result["summary"]["note"] = note
+        if prov.get("stages"):
+            prov["stages"][-1]["status"] = status
+            _save_prov(out, prov)
+
     artifacts = _artifact_evidence(out, report_name=resolved_report_name)
     # Result file is not hashed inside itself; drop it from the evidence map.
     artifacts.pop(result_name, None)
@@ -822,6 +874,10 @@ def do_assemble(
         "report": resolved_report_name if has_report else None,
         "qa_report": "qa_report.json" if qa else None,
         "verification_report": "verification_report.json" if (out / "verification_report.json").exists() else None,
+        "source_snapshot": "source_snapshot.csv" if (out / "source_snapshot.csv").exists() else None,
+        "audit_trail": "audit_trail.md" if (out / "audit_trail.md").exists() else None,
+        "reproduce": "reproduce.md" if (out / "reproduce.md").exists() else None,
+        "code_manifest": "code/manifest.json" if (out / "code" / "manifest.json").exists() else None,
     }
 
     write_json(out / result_name, result)

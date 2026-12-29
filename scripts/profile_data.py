@@ -265,6 +265,9 @@ def profile_markdown(profile: dict[str, Any]) -> str:
     lines.append(f"- Format: {dataset.get('format')}; table: {dataset.get('table')}")
     lines.append(f"- SHA-256: `{dataset.get('sha256')}`")
     lines.append(f"- Shape: {dataset.get('n_rows')} rows × {dataset.get('n_columns')} columns")
+    snapshot = dataset.get("snapshot")
+    if isinstance(snapshot, dict) and snapshot.get("path"):
+        lines.append(f"- Raw snapshot: `{snapshot.get('path')}` (rows={snapshot.get('rows')}, SHA-256 `{snapshot.get('sha256')}`)")
     lines.append(f"- Duplicate rows: {profile['duplicates']['duplicate_rows']} ({profile['duplicates']['duplicate_row_rate']:.1%})")
     if dataset.get("sql"):
         lines.append("- SQL query:")

@@ -2,6 +2,15 @@
 
 按时间倒序记录。格式：日期 / 变更 / 原因 / 验证。
 
+## 2026-12-29 — v0.5.0：按任务书补齐原始快照、代码快照、复现说明与审计轨迹
+
+- **任务书硬要求**：官方 `task.md` 的 Skill 运行输出要求明确列出“原始快照、规则表、日志、代码和版本”。v0.4.0 虽已把输入哈希、命令、版本写入 provenance 并在 Skill 目录保留代码，但输出目录本身缺少原始快照与代码副本，可能在“结果完整性 / 结果可核验性”失分。
+- **原始快照**：`do_profile` 读取原始数据后写出 `source_snapshot.csv`，前置 `_source_row` 列，并在 `profile.dataset.snapshot` 记录路径、SHA-256、行数、行号列与实际 SQL。`verify` 的 `input_integrity` 现在逐值比较快照与重读的原始数据；快照或 metadata 被改动会 fail。SQLite `--sql` 时快照为查询结果，SQL 文本另记。
+- **代码与配置快照**：新增 `scripts/evidence_bundle.py`。`assemble` 把运行时脚本、`requirements.txt`、`SKILL.md`、`cleaning_config.json` 复制到 `code/` 并写 `code/manifest.json`；`build_skill_package.py` 不复制。`reproduce.md` 给出 verify 命令、从原始输入重建 pipeline 的命令模板与去重后的命令历史；`audit_trail.md` 汇总输入、SQL、清洗、QA、verify 7 项、阶段与版本。
+- **结果登记与门槛**：`source_snapshot.csv`、`audit_trail.md`、`reproduce.md`、`code/manifest.json` 纳入 `_artifact_evidence`、`result.json.evidence` 索引与报告复现证据；证据包写入失败会把 `success` 降级为 `partial`。修复了 `do_verify` 写盘后 `do_assemble` 用旧内存 provenance 覆盖 verify stage 的问题；当前阶段顺序为 profile→clean→stats→figures→report→qa→verify→assemble。
+- **版本与验证**：`VERSION = 0.5.0`；`python -m pytest tests -q` → **56 passed**；`python examples/run_demos.py` → 5 个 demo `ALL_OK`，QA 8 pass/1 warn/0 fail，verify 7/7，且每个输出包含 source_snapshot.csv、code/、reproduce.md、audit_trail.md。新增断言覆盖原始快照被篡改时 `input_integrity` fail，以及输出证据在 result 中登记。
+- **文档**：README、SKILL、SUBMISSION、docs/DESIGN、docs/KNOWN-ISSUES、docs/REQUIREMENTS、references/contracts、references/minimal-example、references/report-checklist 同步到 v0.5.0。
+
 ## 2026-12-29 — v0.4.0：独立复算核验、SQL 血缘修复与散点逐点回查
 
 - **现实反馈**：官方 12 月赛 attempt 185858（v0.2.0）总得分 **73/100**；逐项明细未公开。后续 v0.3.0 的 197804/197856/197906 均因评测时模型网关 HTTP 400（evaluation_error）未出分；官方 10:05 明确“非提交格式问题”，转内部保障群处理。改造依据：官方 rubric（实际效果 40 / 使用增益 25 / 创新增益 15 / 可靠体验 10 / 生态贡献 10 + GitHub 5）与公开高分作品对比。

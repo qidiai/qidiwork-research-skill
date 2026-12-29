@@ -34,7 +34,7 @@ python scripts/analyze.py pipeline \
 
 ## 3. 示意输出（示例）
 
-退出码 0；产物目录含 `profile.json/md`、`cleaned.csv`、`cleaning_log.json`（0 步清洗）、`row_audit.csv`、`stats.json`、`correlation_*.csv`、`figures/*.png`、`figures.json`、`figures/target_scatter_points.csv`、`report.md`、`qa_report.json`、`verification_report.json/md`、`provenance.json`、`result.json`。
+退出码 0；产物目录含 `profile.json/md`、`source_snapshot.csv`、`cleaned.csv`、`cleaning_log.json`（0 步清洗）、`row_audit.csv`、`stats.json`、`correlation_*.csv`、`figures/*.png`、`figures.json`、`figures/target_scatter_points.csv`、`report.md`、`qa_report.json`、`verification_report.json/md`、`audit_trail.md`、`reproduce.md`、`code/`、`provenance.json`、`result.json`。
 
 `result.json` 的关键值（示例；实际数值由输入数据计算）：
 

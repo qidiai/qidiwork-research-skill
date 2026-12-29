@@ -26,6 +26,7 @@ ABS_TOL = 1e-9
 MAX_ISSUES = 25
 REQUIRED_FILES = [
     "profile.json",
+    "source_snapshot.csv",
     "cleaning_log.json",
     "cleaned.csv",
     "row_audit.csv",
@@ -486,10 +487,38 @@ def verify_run(run_dir: str | Path) -> dict[str, Any]:
                 issues.append("profile SQL differs from provenance input SQL")
             if cleaning is not None and input_info.get("sql") and cleaning.get("sql") and str(cleaning.get("sql")) != str(input_info.get("sql")):
                 issues.append("cleaning_log SQL differs from provenance input SQL")
+            snapshot_meta = dataset.get("snapshot")
+            if not isinstance(snapshot_meta, dict) or not snapshot_meta.get("path"):
+                issues.append("profile.dataset.snapshot metadata is missing")
+            else:
+                snapshot_path = (run / str(snapshot_meta["path"])).resolve()
+                try:
+                    snapshot_path.relative_to(run.resolve())
+                    snapshot_inside = True
+                except (OSError, ValueError):
+                    snapshot_inside = False
+                if not snapshot_inside or not snapshot_path.exists():
+                    issues.append(f"raw snapshot missing or outside run: {snapshot_meta.get('path')}")
+                else:
+                    if snapshot_meta.get("sha256") and sha256_file(snapshot_path) != str(snapshot_meta.get("sha256")):
+                        issues.append("source_snapshot.csv sha256 differs from profile dataset snapshot metadata")
+                    try:
+                        snapshot, _snapshot_meta = read_table(snapshot_path)
+                    except Exception as exc:  # noqa: BLE001
+                        issues.append(f"could not read raw snapshot: {type(exc).__name__}: {exc}")
+                    else:
+                        row_column = str(snapshot_meta.get("row_column") or "_source_row")
+                        if row_column not in snapshot.columns:
+                            issues.append(f"raw snapshot is missing its row column {row_column!r}")
+                        else:
+                            if snapshot[row_column].tolist() != list(range(1, len(snapshot) + 1)):
+                                issues.append("raw snapshot row column is not 1..N")
+                            snapshot_values = snapshot.drop(columns=[row_column])
+                            issues.extend(f"raw snapshot: {item}" for item in _compare_frames(snapshot_values, raw_frame))
         return {
             "id": "input_integrity",
             "status": "pass" if not issues else "fail",
-            "detail": "input hash/shape/columns match; SQL/table provenance preserved" if not issues else "; ".join(_cap(issues)),
+            "detail": "input hash/shape/columns and raw snapshot match; SQL/table provenance preserved" if not issues else "; ".join(_cap(issues)),
             "evidence": {"input": str(input_path) if input_path else None, "issues": _cap(issues), "sql_used": bool(input_info.get("sql"))},
         }
 

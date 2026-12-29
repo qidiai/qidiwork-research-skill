@@ -519,6 +519,7 @@ def build_report(
     lines.append("|---|---|---|")
     role_rows = [
         ("profile.json", _t(is_zh, "数据剖析、来源与哈希", "data profile, source and hashes")),
+        ("source_snapshot.csv", _t(is_zh, "原始数据快照（含 _source_row）", "raw data snapshot with _source_row")),
         ("cleaning_log.json", _t(is_zh, "清洗规则与逐步变化", "cleaning rules and step-by-step changes")),
         ("row_audit.csv", _t(is_zh, "逐行来源与排除审计", "source-row and removal audit")),
         ("stats.json", _t(is_zh, "描述统计、检验与相关结果", "descriptive statistics, tests and correlations")),
@@ -540,8 +541,8 @@ def build_report(
     lines.append(
         _t(
             is_zh,
-            "- 独立核验：`assemble` 会自动重读原始输入、重放清洗、复算统计并逐点核对散点；`success` 要求严格 QA 与独立核验同时通过，结果见 `verification_report.json` / `.md`。",
-            "- Independent verification: `assemble` re-reads raw input, replays cleaning, recomputes statistics and audits plotted points; `success` requires both strict QA and this verifier, recorded in `verification_report.json`/`.md`.",
+            "- 独立核验：`assemble` 会自动重读原始输入、重放清洗、复算统计并逐点核对散点；`success` 要求严格 QA 与独立核验同时通过，结果见 `verification_report.json` / `.md`。同一次封装还会写入 `audit_trail.md`、`reproduce.md` 和 `code/` 代码快照。",
+            "- Independent verification: `assemble` re-reads raw input, replays cleaning, recomputes statistics and audits plotted points; `success` requires both strict QA and this verifier, recorded in `verification_report.json`/`.md`. The same assembly also writes `audit_trail.md`, `reproduce.md` and the `code/` snapshot.",
         )
     )
     if provenance:

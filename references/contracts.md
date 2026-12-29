@@ -19,7 +19,8 @@
 {
   "schema_version": "1.0",
   "generated_at": "ISO-8601 with offset",
-  "dataset": {"id": "...", "path": "...", "format": "csv", "sha256": "...", "size_bytes": 0, "table": null, "tables": null, "table_row_counts": null, "n_rows": 0, "n_columns": 0},
+  "dataset": {"id": "...", "path": "...", "format": "csv", "sha256": "...", "size_bytes": 0, "table": null, "sql": null, "tables": null, "table_row_counts": null, "n_rows": 0, "n_columns": 0,
+              "snapshot": {"path": "source_snapshot.csv", "sha256": "...", "rows": 0, "columns": 0, "row_column": "_source_row", "note": "..."}},
   "shape": {"n_rows": 0, "n_columns": 0},
   "column_kind_counts": {"numeric": 0, "categorical": 0},
   "columns": [{"name": "...", "dtype": "...", "kind": "numeric|categorical|text|identifier|datetime", "non_null": 0, "missing": 0, "missing_rate": 0.0, "unique": 0, "flags": [], "mean": 0.0, "std": 0.0, "outlier_count_iqr": 0}],
@@ -37,6 +38,7 @@
 - `flags` 可能值：`has_missing`, `high_missing`（≥30%）, `constant`, `unique_per_row`, `id_like`, `possible_id_numeric`, `looks_numeric_as_text`, `has_surrounding_whitespace`。
 - `outlier_*` 为 1.5×IQR 规则的描述统计，不是错误判定；只计非空数值。
 - `experience_hints` 来自本地 seed 经验库，仅提示，不是数据证据。
+- `dataset.sql` 记录 SQLite `--sql` 的实际查询；`dataset.snapshot` 指向 `source_snapshot.csv`（解析后的原始行 + 1 起 `_source_row`）。快照是便于复核的值快照，原文件字节与哈希仍以 `dataset.sha256` 为准。
 
 ## 3. cleaning_log.json
 
@@ -150,6 +152,14 @@
 
 7 项检查：`required_artifacts`, `input_integrity`, `hash_chain`, `clean_replay`, `row_audit`, `stats_recompute`, `figure_points`。`stats_recompute` 独立覆盖数值/分组摘要、Welch/ANOVA、效应量、均值差 CI、Pearson/Spearman、目标相关与 BH-FDR；`figure_points` 逐点回查目标散点。`verification_report.md` 是同一结果的可读版本。`assemble --status success` 自动重跑该核验，与严格 QA 同时通过才可 `success`。
 
+## 6.2 证据包：source_snapshot、code/、reproduce.md、audit_trail.md
+
+- `source_snapshot.csv`：原始读入行的值快照，第一列 `_source_row`（1 起；如原表已有同名列则用 `_qidi_source_row`，以 `profile.dataset.snapshot.row_column` 为准）。`input_integrity` 会把它与重新读取的原始数据逐值比较。
+- `code/`：`assemble` 复制运行时 `.py`、`requirements.txt`、`SKILL.md`、清洗配置 `cleaning_config.json`，并写 `manifest.json`（文件哈希、版本、结果状态）；不包含构建脚本。
+- `reproduce.md`：验证现有运行的命令、从原始输入重建的 pipeline 模板、记录参数与去重后的命令历史。
+- `audit_trail.md`：输入、SQL、清洗步骤、QA、verify 7 项、代码快照、阶段与版本的可读索引；不替代结构化证据。
+- 这些文件均登记到 `result.json.evidence.artifacts`；结果 evidence 还有 `source_snapshot`、`audit_trail`、`reproduce`、`code_manifest` 引用。
+
 ## 7. result.json（本 Skill 信封）
 
 ```json
@@ -159,7 +169,7 @@
   "source": {"input": {"path": "...", "sha256": "...", "format": "...", "table": null, "n_rows": 0, "n_columns": 0}, "citation": "..."},
   "summary": {"n_rows": 0, "n_columns": 0, "raw_n_rows": 0, "raw_n_columns": 0, "language": "zh", "report": "report.md", "qa_passed": true, "verification_passed": true, "note": "..."},
   "results": {"analysis_type": "exploratory_data_analysis", "parameters": {"target": null, "group": null, "alpha": 0.05}, "headline": {...}, "statistics_ref": "stats.json", "report_ref": "report.md"},
-  "evidence": {"artifacts": {"profile.json": {"path": "profile.json", "role": "...", "sha256": "...", "bytes": 0}, "verification_report.json": {"path": "verification_report.json", "role": "independent verification checks", "sha256": "...", "bytes": 0}}, "provenance": "provenance.json", "cleaning_log": "cleaning_log.json", "report": "report.md", "qa_report": "qa_report.json", "verification_report": "verification_report.json"},
+  "evidence": {"artifacts": {"profile.json": {"path": "profile.json", "role": "...", "sha256": "...", "bytes": 0}, "verification_report.json": {"path": "verification_report.json", "role": "independent verification checks", "sha256": "...", "bytes": 0}}, "provenance": "provenance.json", "cleaning_log": "cleaning_log.json", "report": "report.md", "qa_report": "qa_report.json", "verification_report": "verification_report.json", "source_snapshot": "source_snapshot.csv", "audit_trail": "audit_trail.md", "reproduce": "reproduce.md", "code_manifest": "code/manifest.json"},
   "uncertainty": {"level": "exploratory", "assumptions": [], "warnings": [], "note": "..."},
   "exceptions": [], "change_records": [], "qa": {"passed": true, "summary": {}, "warnings": [], "failed": []},
   "verification": {"passed": true, "summary": {"pass": 7, "fail": 0}, "failed": [], "report": "verification_report.json"},

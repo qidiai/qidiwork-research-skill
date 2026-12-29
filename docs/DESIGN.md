@@ -132,6 +132,17 @@ qidiwork_research_skill/
 
 最小信封：`schema_version`, `case_id`, `generated_at`, `status`, `source`, `summary`, `results`, `evidence`, `uncertainty`, `exceptions`, `change_records`, `qa`, `verification`, `extensions`。`summary.n_rows/n_columns` 是分析样本，`raw_n_rows/raw_n_columns` 是原始表；`report` 使用实际报告文件名。`assemble --status success` 重新严格 QA 并运行独立核验；草稿、warning/fail、核验失败或 output_contract 必填顶层字段缺失会把状态降级 `partial` 并返回 2。`result.json` 中已有的契约必填顶层字段在重新 assemble 时保留；最终写到 `/app/output/result.json`。
 
+### 4.9 evidence_bundle.py（输出侧证据包）
+
+官方任务书要求输出保留“原始快照、规则表、日志、代码和版本”。仅在 provenance 中记路径不够，v0.5.0 在输出目录显式落盘：
+
+- `source_snapshot.csv`：`do_profile` 读取原始数据后立即写出全部原始行，前置 `_source_row`（局部清洗前索引）；`profile.dataset.snapshot` 记录路径、SHA-256、行数、行号列。SQLite `--sql` 时快照的是查询结果，SQL 文本另记。
+- `code/`：`assemble` 时复制运行时 `.py`、`requirements.txt`、`SKILL.md`、清洗配置 `cleaning_config.json`，写 `manifest.json` 与说明；`build_skill_package.py` 不复制。
+- `reproduce.md`：给出 `verify` 命令、从原始输入重建的 pipeline 命令模板、记录参数与去重后的命令历史。
+- `audit_trail.md`：汇总输入哈希、SQL、清洗步骤/行数、QA、verify 7 项、代码快照、阶段与版本。
+
+这些文件都登记进 `result.json.evidence.artifacts` 与结果 evidence 索引；`verify` 把快照与原始输入逐值比较，快照被改动则 `input_integrity` fail。证据包失败会把 `success` 降级为 `partial`。
+
 ## 5. 四个科研扩展的移植与修正
 
 来源：`openJiuwen/jiuwenswarm` PR !7492（分支 `feature/sci-paper-agent`，2026-10-02 提交 47c74a8）的作者实现。原模块未接入运行时；本项目将其作为可选辅助，并修复审计发现的问题。
@@ -182,10 +193,11 @@ qidiwork_research_skill/
 - 无网络：测试数据先由 `examples/build_demo_data.py` 构建并提交到 examples/data（CSV/SQLite 文件由仓库保存，不随 Skill 包提交）。
 - 基线：先手动设计三组对照，未实测前不得在 SUBMISSION 填写具体提升数字。
 
-## 10. 当前实现状态（2026-12-29，v0.4.0）
+## 10. 当前实现状态（2026-12-29，v0.5.0）
 
-- 已实现：`discover/profile/clean/stats/figures/report/qa/verify/assemble/pipeline/hypotheses/compress-trace`；`input_discovery.py`、`verify_run.py`；`qidi_logging.py`、`qidi_io.py`、`profile_data.py`、`clean_data.py`、`eda_stats.py`、`make_figures.py`、`report_builder.py`、`report_quality.py`；经验银行/假设评估/轨迹压缩修正版；`build_skill_package.py`；示例数据构造脚本与 56 个测试。
+- 已实现：`discover/profile/clean/stats/figures/report/qa/verify/assemble/pipeline/hypotheses/compress-trace`；`input_discovery.py`、`verify_run.py`、`evidence_bundle.py`；`qidi_logging.py`、`qidi_io.py`、`profile_data.py`、`clean_data.py`、`eda_stats.py`、`make_figures.py`、`report_builder.py`、`report_quality.py`；经验银行/假设评估/轨迹压缩修正版；`build_skill_package.py`；示例数据构造脚本与 56 个测试。
 - 已在本机验证：56 passed；5 个 demo 由 `examples/run_demos.py` 复现，退出码 0，QA `passed=true`（8 pass / 1 warn / 0 fail；warn 为草稿 `task_completion`），独立核验 7/7，result 默认 partial；合成 messy 清洗 7 步，26→24 行、缺失 2→0，result 同时记录 raw 26×4 / analyzed 24×5。
+- 输出证据包已验证：每个 demo 生成 `source_snapshot.csv`、`code/`（含 analyze.py / cleaning_config.json / manifest.json）、`reproduce.md`、`audit_trail.md`；`result.json.evidence` 可查其哈希，verify 逐值核对原始快照。
 - 目前不包含：真实官方案例的 `case.json` / `output_contract` 实测、三组基线实验、任务特定的回归/分类/时间序列模板；旧输出目录复用仍不自动清理（请每次用新 run 目录）。这些在 `docs/KNOWN-ISSUES.md` 中列为 P0/P1。
 - `result.json` 的 `status` 策略：pipeline 默认 `partial`；`assemble --status success` 会重跑严格 QA 与独立核验，任何 warning/fail、核验失败、草稿标记或契约必填字段缺失都会降级 `partial` 并返回 2。`report.md` 初始标注“自动 EDA 草稿”，不冒充任务特定答案。
 - `numeric_traceability` 在普通 QA 中是 warning，在最终严格 QA 中阻断；补充分析的脚本/结果需登记进证据或在报告中引用。

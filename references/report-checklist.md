@@ -73,7 +73,7 @@
 
 ### 复现证据
 
-- 证据文件：`profile.json`、`cleaning_log.json`、`row_audit.csv`、`cleaned.csv`、`stats.json`、`figures.json`、`figures/target_scatter_points.csv`、`verification_report.json/md`、`provenance.json`、报告；自定义脚本与结果文件也列入。
+- 证据文件：`profile.json`、`source_snapshot.csv`、`cleaning_log.json`、`row_audit.csv`、`cleaned.csv`、`stats.json`、`figures.json`、`figures/target_scatter_points.csv`、`verification_report.json/md`、`audit_trail.md`、`reproduce.md`、`code/manifest.json`、`provenance.json`、报告；自定义脚本与结果文件也列入。
 - SHA-256、命令、版本、trace_id、日志位置。
 - 报告数字全部可回溯；不允许手动改数字不更新证据。
 

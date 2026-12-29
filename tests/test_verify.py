@@ -64,6 +64,17 @@ def test_verify_passes_and_detects_stats_point_and_cleaned_tampering(tmp_path: P
     assert result["summary"]["verification_passed"] is True
     assert "verification_report.json" in result["evidence"]["artifacts"]
     assert "figures/target_scatter_points.csv" in result["evidence"]["artifacts"]
+    assert {"source_snapshot.csv", "audit_trail.md", "reproduce.md", "code/manifest.json"}.issubset(result["evidence"]["artifacts"])
+    assert result["evidence"]["source_snapshot"] == "source_snapshot.csv"
+    assert result["evidence"]["audit_trail"] == "audit_trail.md"
+    assert result["evidence"]["code_manifest"] == "code/manifest.json"
+    snapshot, _meta = read_table(run / "source_snapshot.csv")
+    assert "_source_row" in snapshot.columns and snapshot["_source_row"].tolist() == list(range(1, 41))
+    manifest = read_json(run / "code" / "manifest.json")
+    assert manifest["skill_version"] and any(item["path"] == "code/analyze.py" for item in manifest["files"])
+    assert (run / "code" / "cleaning_config.json").exists()
+    stages = [item["stage"] for item in read_json(run / "provenance.json")["stages"]]
+    assert stages[-2:] == ["verify", "assemble"]
 
     # Tamper with a reported statistic: the independent recomputation must catch it.
     stats_run = tmp_path / "run_stats_tamper"
@@ -115,6 +126,18 @@ def test_verify_passes_and_detects_stats_point_and_cleaned_tampering(tmp_path: P
     tampered = read_json(audit_run / "verification_report.json")
     failed = {item["id"] for item in tampered["checks"] if item["status"] == "fail"}
     assert "row_audit" in failed
+
+    # Tamper with the raw snapshot: input integrity must catch the divergence.
+    snapshot_run = tmp_path / "run_snapshot_tamper"
+    shutil.copytree(run, snapshot_run)
+    snapshot = pd.read_csv(snapshot_run / "source_snapshot.csv")
+    snapshot.loc[0, "value"] = float(snapshot.loc[0, "value"]) + 9.0
+    write_csv(snapshot_run / "source_snapshot.csv", snapshot)
+    rc = analyze.main(["verify", "--run-dir", str(snapshot_run), *_logs(tmp_path)])
+    assert rc == 2
+    tampered = read_json(snapshot_run / "verification_report.json")
+    failed = {item["id"] for item in tampered["checks"] if item["status"] == "fail"}
+    assert "input_integrity" in failed
 
 
 def test_sql_pipeline_keeps_query_lineage_and_verifies(tmp_path: Path):
