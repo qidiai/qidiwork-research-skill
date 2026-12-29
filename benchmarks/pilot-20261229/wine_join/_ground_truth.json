@@ -1,0 +1,25 @@
+{
+  "case_id": "wine-join-pilot-01",
+  "dataset_file": "wine_join.sqlite",
+  "ground_truth": {
+    "n_rows_joined": 178,
+    "n_duplicate_rows": 0,
+    "cultivar_summary": {
+      "Cultivar 1": {"n": 59, "mean": 13.744745762711865, "std": 0.46212535966129437},
+      "Cultivar 2": {"n": 71, "mean": 12.278732394366195, "std": 0.5379642302964676},
+      "Cultivar 3": {"n": 48, "mean": 13.153750000000002, "std": 0.5302413139918747}
+    },
+    "anova_statistic": 135.07762424279917,
+    "anova_p": 3.3195037956195726e-36,
+    "eta_squared": 0.6068787224337082,
+    "contrast_difference": -0.5909957627118629,
+    "contrast_ci95": [-0.784288036621824, -0.39770348880190187],
+    "contrast_p": 2.6719894167057386e-08,
+    "alcohol_top_features": [
+      {"feature": "proline", "pearson_r": 0.6437200371782137, "n": 178},
+      {"feature": "color_intensity", "pearson_r": 0.5463641950837038, "n": 178},
+      {"feature": "alcalinity_of_ash", "pearson_r": -0.3102351368910851, "n": 178}
+    ]
+  },
+  "notes": "Local UCI Wine multi-table variant; not an official case or score. Two tables: wine_measurements and cultivars joined on wine_class (1:1). All 178 rows retained; duplicate count on original measurement columns. ANOVA alcohol across cultivars; Welch contrast Cultivar 3 minus Cultivar 1; CI via Welch df t critical; pairwise complete Pearson excluding wine_class and cultivar."
+}

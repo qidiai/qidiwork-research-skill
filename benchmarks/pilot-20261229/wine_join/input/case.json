@@ -1,0 +1,36 @@
+{
+  "case_id": "wine-join-pilot-01",
+  "dataset_file": "wine_join.sqlite",
+  "task_file": "task.md",
+  "output_contract": {
+    "required_fields": [
+      "case_id",
+      "answer",
+      "n_duplicate_rows",
+      "cultivar_summary",
+      "anova_statistic",
+      "anova_p",
+      "eta_squared",
+      "contrast_difference",
+      "contrast_ci95",
+      "contrast_p",
+      "alcohol_top_features",
+      "sources",
+      "uncertainty"
+    ],
+    "field_guidance": {
+      "answer": "1-5 句直接回答前五个问题",
+      "n_duplicate_rows": "整数：wine_measurements 中所有原始列完全相同的重复行数",
+      "cultivar_summary": "对象：Cultivar 1/2/3 各含 n、mean、std（alcohol）",
+      "anova_statistic": "三组单因素 ANOVA 的 F 统计量",
+      "anova_p": "ANOVA p 值",
+      "eta_squared": "eta²（SS_between / SS_total）",
+      "contrast_difference": "mean(Cultivar 3) - mean(Cultivar 1) for alcohol",
+      "contrast_ci95": "长度为 2 的数组：上述定向均值差的 95% CI",
+      "contrast_p": "上述定向对比的双侧 Welch t 检验 p 值",
+      "alcohol_top_features": "长度为 3 的数组；每项含 feature、pearson_r、n；排除 wine_class 与 cultivar，按 |r| 降序",
+      "sources": "输入表、连接键与来源说明",
+      "uncertainty": "限制与不确定性"
+    }
+  }
+}

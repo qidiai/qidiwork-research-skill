@@ -208,7 +208,7 @@ qidiwork_research_skill/
 - 输出证据包已验证：每个 demo 生成 `source_snapshot.csv`、`code/`（含 analyze.py / cleaning_config.json / manifest.json）、`reproduce.md`、`audit_trail.md`；`result.json.evidence` 可查其哈希，verify 逐值核对原始快照。
 - 任务闭环已验证：带 `task.md` 的契约测试会生成 `task_brief.json`、问题进入 `discover` 与报告草稿；`_complete_report` 后 `results.task_answers.status=final` 且正文引用 `stats.json`；草稿阶段为 draft。
 - 定向对比已验证：`--contrast treatment:control` 的 `difference` 为正且 CI 包含差值；`stats_recompute` 同时复算 contrast 与 BH-FDR；报告自动列出 left − right。
-- 本地对照试点（Concrete/Iris/Wine 各一次）：三案合计 baseline 15.22 分钟/73 请求/83 工具调用/43 文件，Skill v0.8 12.18 分钟/63 请求/78 工具调用/154 文件；三案所有条件数值正确，v0.8 全部 QA 9/9、verify 7/7。Concrete 上 v0.6→v0.7→v0.8 的请求为 59→37→23。墙钟受并发影响，不是官方分数；完整测量与限制见 [`BENCHMARK-2026-12-29.md`](BENCHMARK-2026-12-29.md)。
+- 本地对照试点（Concrete/Iris/Wine/两表 Wine JOIN 各一次）：四任务合计 baseline 24.14 分钟/99 请求/114 工具调用/57 文件，Skill v0.8 19.06 分钟/95 请求/114 工具调用/208 文件；四任务所有条件数值正确，v0.8 全部 QA 9/9、verify 7/7，JOIN 案例验证了多表 SQL 血缘。Concrete 上 v0.6→v0.7→v0.8 的请求为 59→37→23。墙钟受并发影响，不是官方分数；完整测量与限制见 [`BENCHMARK-2026-12-29.md`](BENCHMARK-2026-12-29.md)。
 - 目前不包含：真实官方案例的 `case.json` / `output_contract` 实测、三组基线实验、任务特定的回归/分类/时间序列模板；旧输出目录复用仍不自动清理（请每次用新 run 目录）。这些在 `docs/KNOWN-ISSUES.md` 中列为 P0/P1。
 - `result.json` 的 `status` 策略：pipeline 默认 `partial`；`assemble --status success` 会重跑严格 QA 与独立核验，任何 warning/fail、核验失败、草稿标记或契约必填字段缺失都会降级 `partial` 并返回 2。`report.md` 初始标注“自动 EDA 草稿”，不冒充任务特定答案。
 - `numeric_traceability` 在普通 QA 中是 warning，在最终严格 QA 中阻断；补充分析的脚本/结果需登记进证据或在报告中引用。

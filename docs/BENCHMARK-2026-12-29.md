@@ -8,10 +8,11 @@ the same tasks, then remove the friction we found.
 
 ## Scope and controls
 
-- **Cases:** three local UCI cases with pre-fixed numeric answers:
+- **Cases:** four local cases with pre-fixed numeric answers:
   - `concrete-pilot-01` — 1030-row SQLite; duplicate count, top-3 Pearson correlations with strength, high/low group statistics, Welch test, directional CI.
   - `iris-pilot-01` — 150-row SQLite; duplicate count, per-species petal-length summary, one-way ANOVA, virginica−setosa Welch contrast and CI.
   - `wine-pilot-01` — 178-row SQLite; duplicate count, per-class alcohol summary, one-way ANOVA, class3−class1 Welch contrast and CI, top-3 correlations with alcohol.
+  - `wine-join-pilot-01` — the same Wine measurements joined to a three-row `cultivars` lookup table; the Agent must inspect two tables, write the JOIN itself, then report duplicate count, cultivar summaries, ANOVA, Cultivar 3−Cultivar 1 Welch contrast and top alcohol correlations.
   Inputs and ground truth are committed under
   [`benchmarks/pilot-20261229/`](../benchmarks/pilot-20261229/README.md).
 - **Conditions:** a baseline with no Skill for all three cases, and Skill v0.8
@@ -45,8 +46,10 @@ run rounded to 6 decimals). Ground truth is committed next to each case.
 | Iris | Skill v0.8.0 | success | 9/9 | 7/7 | 27 | 30 | 5.27 min | 53 / 1,021,476 |
 | Wine | Baseline (no Skill) | not in Skill envelope | n/a | own verify 93/93 | 27 | 31 | 7.31 min | 16 / 353,209 |
 | Wine | Skill v0.8.0 | success | 9/9 | 7/7 | 13 | 19 | 2.34 min | 48 / 1,353,451 |
-| **Total** | **Baseline (3 cases)** | — | — | — | **73** | **83** | **15.22 min** | **43 / 918,897** |
-| **Total** | **Skill v0.8 (3 cases)** | — | — | — | **63** | **78** | **12.18 min** | **154 / 4,136,307** |
+| Wine JOIN (2 tables) | Baseline (no Skill) | not in Skill envelope | n/a | n/a (own script, no formal verifier) | 26 | 31 | 8.92 min | 14 / 489,585 |
+| Wine JOIN (2 tables) | Skill v0.8.0 | success | 9/9 | 7/7 | 32 | 36 | 6.88 min | 54 / 1,729,881 |
+| **Total** | **Baseline (4 cases)** | — | — | — | **99** | **114** | **24.14 min** | **57 / 1,408,482** |
+| **Total** | **Skill v0.8 (4 cases)** | — | — | — | **95** | **114** | **19.06 min** | **208 / 5,866,188** |
 
 \* Model requests and tool calls are counted from session JSONL event logs
 (`assistant/message` and `tool/call` events). Session elapsed runs from the first
@@ -77,15 +80,17 @@ are the more comparable efficiency signals.
    root-level custom JSON evidence and task-brief numbers, and `SKILL.md` says
    not to write a full recomputation script just to duplicate `verify`.
    Concrete requests dropped to 23 (equal to baseline) and 4.57 minutes.
-5. **Across all three cases**, Skill v0.8 used **63 vs 73 model requests** (−14%),
-   **78 vs 83 tool calls** (−6%) and **12.18 vs 15.22 minutes** of session time
-   (−20%, but concurrency makes wall-clock noisy). Per case, v0.8 was slower on
-   Concrete (+55% wall, same requests), nearly equal on Iris (+6% wall, +4
-   requests), and much faster on Wine (−68% wall, 13 vs 27 requests). It also
-   produced **154 vs 43 files** and **4.14 MB vs 0.92 MB** because it always
-   emits source snapshot, row audit, code snapshot, QA and independent
-   verification. This is a mixed efficiency result with a clear verifiability
-   trade-off, not a blanket speed win.
+5. **Across all four cases**, Skill v0.8 used **95 vs 99 model requests** (−4%),
+   **114 vs 114 tool calls** (equal) and **19.06 vs 24.14 minutes** of session
+   time (−21%, but concurrency makes wall-clock noisy). Per case, v0.8 was
+   slower on Concrete (+55% wall, same requests), nearly equal on Iris (+6%
+   wall, +4 requests), much faster on Wine (−68% wall, 13 vs 27 requests), and
+   on the two-table JOIN task faster in wall-clock (6.88 vs 8.92 min) but
+   used **more** requests/tools (32/36 vs 26/31). It also produced **208 vs 57
+   files** and **5.87 MB vs 1.41 MB** because it always emits source snapshot,
+   row audit, code snapshot, QA and independent verification. This is a mixed
+   efficiency result with a clear verifiability trade-off, not a blanket speed
+   win.
 6. **Consistency value:** every Skill run has the same success gate (QA 9/9 and
    independent replay 7/7) and a complete evidence bundle; baseline evidence and
    verification depth varied by run (for example, no formal verifier on
@@ -115,5 +120,5 @@ agent outputs and session logs are kept outside the repository for size and
 provenance reasons; this note records the measured artifacts and hashes can be
 recomputed from the inputs once the conditions are rerun.
 
-Next step: repeat each condition on all three cases (at least 2–3 runs) and add
-one genuine multi-table SQLite case, then compare before claiming stable gains.
+Next step: repeat each condition on the four cases (at least 2–3 runs) before
+claiming stable gains; the multi-table SQLite JOIN path is now covered once.
