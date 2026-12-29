@@ -29,7 +29,7 @@
 ### 任务回答
 
 - 逐项回答 `task.md` 的具体问题：问题 → 结论 → 对应数值/证据位置 → 限制。
-- 不能保留「任务回答草稿」模板段落，也不能只写“见结果”。
+- 不能保留「任务回答草稿」模板段落，也不能只写“见结果”；必须引用具体证据文件（如 `stats.json`）、图号或表号，否则严格 QA 会阻断。
 - 完成时同步删掉状态行「自动 EDA 草稿」与不确定性章节的「通用 EDA 草稿」等草稿标记；否则 `assemble --status success` 的严格 QA 不会放行。
 
 ### 数据与方法
@@ -84,7 +84,7 @@
 - `required_sections`：缺章节 → **fail**。
 - `placeholders`：`TODO`/`TBD`/`待补`/`待填`/`待确认`/占位/lorem ipsum → **fail**。
 - `content_substance`：摘要 / 任务回答 / 结果章节为空或不足 20 个有效字符 → **fail**。
-- `task_completion`：报告仍含草稿标记、任务回答仍是模板或内容过短 → **warn**；填好任务回答并清理草稿后 pass。
+- `task_completion`：报告仍含草稿标记、任务回答仍是模板、内容过短或没有引用具体证据文件/图/表 → **warn**；填好任务回答并清理草稿后 pass。
 - `figure_references`：引用的本地图片不存在 → **fail**；未登记/未被引用 → warn。
 - `evidence_files`：缺 `profile.json`/`stats.json`/`provenance.json` → **fail**；缺 `cleaning_log.json`/`figures.json` → warn。
 - `hash_consistency`：provenance/profile/cleaning/stats 的输入哈希不一致、cleaned.csv 哈希不一致、`stats.dataset.analysis_sha256` 与当前 cleaned.csv 不一致、或 stats.shape 与 cleaned.csv 行列数不一致 → **fail**。重新执行 `clean` 后若未重跑 `stats`（以及后续 report/qa），旧统计会被阻断而不是继续放行。

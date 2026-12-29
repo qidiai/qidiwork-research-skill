@@ -137,7 +137,7 @@
  "note": "pass=no blocking structural issue found; this gate does not prove scientific correctness."}
 ```
 
-检查项：`required_sections`, `placeholders`, `content_substance`, `task_completion`, `figure_references`, `evidence_files`, `hash_consistency`, `status_disclosure`, `numeric_traceability`, `stats_available`。缺失章节/占位符/摘要结果过短/缺失必需文件/缺失图片/证据哈希链不一致→fail；任务回答仍为草稿→warn；数字追溯/未登记图片→warn。`--strict` 会把 warn 直接改成 fail，并同步写入 `failed` 与计数。`hash_consistency` 核对 input → profile/cleaning → stats → 当前 cleaned.csv 的 SHA-256 与 stats shape；重新清洗后不重算 stats 会失败。`numeric_traceability` 将报告数字与 profile/stats/cleaning_log/figures/provenance 中的数值比较；不匹配可能来自派生数字、舍入或说明性阈值，需人工复核。
+检查项：`required_sections`, `placeholders`, `content_substance`, `task_completion`, `figure_references`, `evidence_files`, `hash_consistency`, `status_disclosure`, `numeric_traceability`, `stats_available`。缺失章节/占位符/摘要结果过短/缺失必需文件/缺失图片/证据哈希链不一致→fail；任务回答仍为草稿或未引用具体证据文件/图/表→warn；数字追溯/未登记图片→warn。`--strict` 会把 warn 直接改成 fail，并同步写入 `failed` 与计数。`hash_consistency` 核对 input → profile/cleaning → stats → 当前 cleaned.csv 的 SHA-256 与 stats shape；重新清洗后不重算 stats 会失败。`numeric_traceability` 将报告数字与 profile/stats/cleaning_log/figures/provenance 中的数值比较；不匹配可能来自派生数字、舍入或说明性阈值，需人工复核。
 
 `output_contract` 可为字段名列表、`required_fields`、`fields`（字符串或对象）、`schema.properties`/`properties`、普通字段→说明对象；`discover` 归一化 `required_fields`，`assemble` 对顶层必填字段做门禁。额外字段可经 `assemble --extra-result fields.json` 深度合并；`$.stats...` 引用自动解析；数组可用 `{"$map":"$.stats.group_summary","columns":{"batch":"group","count":"n"}}` 改名投影。再次 `assemble` 会递归保留之前 `result.json` 中 Agent 添加的字段（内置计算键及 `status`/`qa`/`verification`/`evidence`/`trace_id` 不允许被覆盖）。
 
@@ -160,6 +160,18 @@
 - `audit_trail.md`：输入、SQL、清洗步骤、QA、verify 7 项、代码快照、阶段与版本的可读索引；不替代结构化证据。
 - 这些文件均登记到 `result.json.evidence.artifacts`；结果 evidence 还有 `source_snapshot`、`audit_trail`、`reproduce`、`code_manifest` 引用。
 
+## 6.3 task_brief.json 与 results.task_answers
+
+`task_brief.json`（profile 阶段生成）包含 `task_file`、`task_found`、`task_sha256`、`task_excerpt`（前 3000 字符）、`questions`（最多 8 条机械摘录）与 `output_contract_required_fields`。它是阅读清单，不含答案；`task_brief.md` 为可读版本。
+
+`result.json.results.task_answers`：
+
+```json
+{"status": "draft|final|missing", "source": "report.md", "text": "## 任务回答 ... 的正文"}
+```
+
+`final` 仅当 QA 的 `task_completion` 为 pass（无草稿标记、答案非占位、引用具体证据文件/图/表）；否则为 draft 或 missing。QA `task_completion` 仍不判断科学正确性。
+
 ## 7. result.json（本 Skill 信封）
 
 ```json
@@ -168,7 +180,7 @@
   "status": "success|partial|failed",
   "source": {"input": {"path": "...", "sha256": "...", "format": "...", "table": null, "n_rows": 0, "n_columns": 0}, "citation": "..."},
   "summary": {"n_rows": 0, "n_columns": 0, "raw_n_rows": 0, "raw_n_columns": 0, "language": "zh", "report": "report.md", "qa_passed": true, "verification_passed": true, "note": "..."},
-  "results": {"analysis_type": "exploratory_data_analysis", "parameters": {"target": null, "group": null, "alpha": 0.05}, "headline": {...}, "statistics_ref": "stats.json", "report_ref": "report.md"},
+  "results": {"analysis_type": "exploratory_data_analysis", "parameters": {"target": null, "group": null, "alpha": 0.05}, "headline": {...}, "statistics_ref": "stats.json", "report_ref": "report.md", "task_answers": {"status": "final", "source": "report.md", "text": "..."}},
   "evidence": {"artifacts": {"profile.json": {"path": "profile.json", "role": "...", "sha256": "...", "bytes": 0}, "verification_report.json": {"path": "verification_report.json", "role": "independent verification checks", "sha256": "...", "bytes": 0}}, "provenance": "provenance.json", "cleaning_log": "cleaning_log.json", "report": "report.md", "qa_report": "qa_report.json", "verification_report": "verification_report.json", "source_snapshot": "source_snapshot.csv", "audit_trail": "audit_trail.md", "reproduce": "reproduce.md", "code_manifest": "code/manifest.json"},
   "uncertainty": {"level": "exploratory", "assumptions": [], "warnings": [], "note": "..."},
   "exceptions": [], "change_records": [], "qa": {"passed": true, "summary": {}, "warnings": [], "failed": []},

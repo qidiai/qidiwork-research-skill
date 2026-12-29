@@ -27,6 +27,7 @@ MAX_ISSUES = 25
 REQUIRED_FILES = [
     "profile.json",
     "source_snapshot.csv",
+    "task_brief.json",
     "cleaning_log.json",
     "cleaned.csv",
     "row_audit.csv",

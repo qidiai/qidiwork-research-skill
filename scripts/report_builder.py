@@ -228,6 +228,7 @@ def build_report(
     stats = _read_if_exists(run / "stats.json")
     figures = _read_if_exists(run / "figures.json")
     provenance = _read_if_exists(run / "provenance.json")
+    task_brief = _read_if_exists(run / "task_brief.json")
     if dataset_id is None:
         dataset_id = (profile or {}).get("dataset", {}).get("id") or run.name
     heading = title or f"{dataset_id} — {labels['title']}"
@@ -267,6 +268,29 @@ def build_report(
         )
     )
     lines.append("")
+    if isinstance(task_brief, dict) and (task_brief.get("questions") or task_brief.get("output_contract_required_fields")):
+        if task_brief.get("questions"):
+            lines.append(
+                _t(
+                    is_zh,
+                    "**`task.md` 中待核对的问题/要求（机械摘录，不是答案）**",
+                    "**Questions/requirements extracted from `task.md` (mechanical extract, not answers)**",
+                )
+            )
+            lines.append("")
+            for index, question in enumerate(task_brief.get("questions", [])[:8], 1):
+                lines.append(f"{index}. {question}")
+            lines.append("")
+        fields = task_brief.get("output_contract_required_fields") or []
+        if fields:
+            lines.append(
+                _t(
+                    is_zh,
+                    "**`output_contract` 必填顶层字段**：" + "、".join(f"`{field}`" for field in fields),
+                    "**Required top-level `output_contract` fields**: " + ", ".join(f"`{field}`" for field in fields),
+                )
+            )
+            lines.append("")
 
     # Data and methods
     lines.append(f"## {labels['methods']}")

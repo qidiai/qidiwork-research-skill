@@ -107,7 +107,7 @@ qidiwork_research_skill/
 - `task_answers`：任务回答（`## 任务回答` / `## Task answers`）为必需章节；草稿态由 `task_completion` 记 warn。
 - `placeholders`：TODO/TBD/待补/待确认/占位等。
 - `content_substance`：摘要 / 任务回答 / 结果章节不足 20 个有效字符 → fail。
-- `task_completion`：报告仍含草稿标记、任务回答仍是模板或过短 → warn；填好任务回答并清理草稿后 pass。
+- `task_completion`：报告仍含草稿标记、任务回答仍是模板或过短、最终回答没有引用具体证据文件/图/表 → warn；填好任务回答并清理草稿后 pass。
 - `figure_references`：Markdown 引用图片存在且在 figures.json 登记。
 - `evidence_files`：profile/stats/provenance/figures 等存在。
 - `hash_consistency`：核对 input → profile/cleaning → stats → 当前 `cleaned.csv` 的 SHA-256 与 stats shape；重新清洗后未重算 stats 判 fail；图引用与 artifact 登记路径必须留在 run 目录内。
@@ -130,7 +130,7 @@ qidiwork_research_skill/
 
 ### 4.8 result.json
 
-最小信封：`schema_version`, `case_id`, `generated_at`, `status`, `source`, `summary`, `results`, `evidence`, `uncertainty`, `exceptions`, `change_records`, `qa`, `verification`, `extensions`。`summary.n_rows/n_columns` 是分析样本，`raw_n_rows/raw_n_columns` 是原始表；`report` 使用实际报告文件名。`assemble --status success` 重新严格 QA 并运行独立核验；草稿、warning/fail、核验失败或 output_contract 必填顶层字段缺失会把状态降级 `partial` 并返回 2。`result.json` 中已有的契约必填顶层字段在重新 assemble 时保留；最终写到 `/app/output/result.json`。
+最小信封：`schema_version`, `case_id`, `generated_at`, `status`, `source`, `summary`, `results`, `evidence`, `uncertainty`, `exceptions`, `change_records`, `qa`, `verification`, `extensions`。`summary.n_rows/n_columns` 是分析样本，`raw_n_rows/raw_n_columns` 是原始表；`report` 使用实际报告文件名。`results.task_answers` 记录任务回答的状态（draft/final/missing）、来源与正文。`assemble --status success` 重新严格 QA 并运行独立核验；草稿、warning/fail、核验失败或 output_contract 必填顶层字段缺失会把状态降级 `partial` 并返回 2。`result.json` 中已有的契约必填顶层字段在重新 assemble 时保留；最终写到 `/app/output/result.json`。
 
 ### 4.9 evidence_bundle.py（输出侧证据包）
 
@@ -142,6 +142,13 @@ qidiwork_research_skill/
 - `audit_trail.md`：汇总输入哈希、SQL、清洗步骤/行数、QA、verify 7 项、代码快照、阶段与版本。
 
 这些文件都登记进 `result.json.evidence.artifacts` 与结果 evidence 索引；`verify` 把快照与原始输入逐值比较，快照被改动则 `input_integrity` fail。证据包失败会把 `success` 降级为 `partial`。
+
+### 4.10 task_brief.py（任务问题摘录与答案闭环）
+
+- `write_task_brief` 在 `profile` 阶段读取已发现的 `task.md`，按问号/动作前缀/列表项机械摘录最多 8 条问题或要求，同时记录 `output_contract` 必填字段、任务文件 SHA-256、前 3000 字符摘录与 `task_found`；写 `task_brief.json/md`。它不含答案，`task.md` 中不可提取时明确标记并回退为空列表。
+- `discover` 文本输出显示 4 条摘录与契约字段；`--json` 增加 `task_brief` 摘要。`report_builder` 在「任务回答」草稿中展示问题与必填字段，Agent 必须逐项替换为回答。
+- QA 的 `task_completion` 在最终状态下额外要求答案正文引用具体证据文件（如 `stats.json`）、图号或表号；缺失时记 warn，严格检查阻断。
+- `assemble` 从最终报告抽取「任务回答」正文到 `result.json.results.task_answers`（status=final 仅当 QA `task_completion` 为 pass；草稿为 draft；缺失为 missing）。这使评分器既可读报告，也可从结构化结果读取答案。
 
 ## 5. 四个科研扩展的移植与修正
 
@@ -193,11 +200,12 @@ qidiwork_research_skill/
 - 无网络：测试数据先由 `examples/build_demo_data.py` 构建并提交到 examples/data（CSV/SQLite 文件由仓库保存，不随 Skill 包提交）。
 - 基线：先手动设计三组对照，未实测前不得在 SUBMISSION 填写具体提升数字。
 
-## 10. 当前实现状态（2026-12-29，v0.5.0）
+## 10. 当前实现状态（2026-12-29，v0.6.0）
 
-- 已实现：`discover/profile/clean/stats/figures/report/qa/verify/assemble/pipeline/hypotheses/compress-trace`；`input_discovery.py`、`verify_run.py`、`evidence_bundle.py`；`qidi_logging.py`、`qidi_io.py`、`profile_data.py`、`clean_data.py`、`eda_stats.py`、`make_figures.py`、`report_builder.py`、`report_quality.py`；经验银行/假设评估/轨迹压缩修正版；`build_skill_package.py`；示例数据构造脚本与 56 个测试。
+- 已实现：`discover/profile/clean/stats/figures/report/qa/verify/assemble/pipeline/hypotheses/compress-trace`；`input_discovery.py`、`task_brief.py`、`verify_run.py`、`evidence_bundle.py`；`qidi_logging.py`、`qidi_io.py`、`profile_data.py`、`clean_data.py`、`eda_stats.py`、`make_figures.py`、`report_builder.py`、`report_quality.py`；经验银行/假设评估/轨迹压缩修正版；`build_skill_package.py`；示例数据构造脚本与 56 个测试。
 - 已在本机验证：56 passed；5 个 demo 由 `examples/run_demos.py` 复现，退出码 0，QA `passed=true`（8 pass / 1 warn / 0 fail；warn 为草稿 `task_completion`），独立核验 7/7，result 默认 partial；合成 messy 清洗 7 步，26→24 行、缺失 2→0，result 同时记录 raw 26×4 / analyzed 24×5。
 - 输出证据包已验证：每个 demo 生成 `source_snapshot.csv`、`code/`（含 analyze.py / cleaning_config.json / manifest.json）、`reproduce.md`、`audit_trail.md`；`result.json.evidence` 可查其哈希，verify 逐值核对原始快照。
+- 任务闭环已验证：带 `task.md` 的契约测试会生成 `task_brief.json`、问题进入 `discover` 与报告草稿；`_complete_report` 后 `results.task_answers.status=final` 且正文引用 `stats.json`；草稿阶段为 draft。
 - 目前不包含：真实官方案例的 `case.json` / `output_contract` 实测、三组基线实验、任务特定的回归/分类/时间序列模板；旧输出目录复用仍不自动清理（请每次用新 run 目录）。这些在 `docs/KNOWN-ISSUES.md` 中列为 P0/P1。
 - `result.json` 的 `status` 策略：pipeline 默认 `partial`；`assemble --status success` 会重跑严格 QA 与独立核验，任何 warning/fail、核验失败、草稿标记或契约必填字段缺失都会降级 `partial` 并返回 2。`report.md` 初始标注“自动 EDA 草稿”，不冒充任务特定答案。
 - `numeric_traceability` 在普通 QA 中是 warning，在最终严格 QA 中阻断；补充分析的脚本/结果需登记进证据或在报告中引用。

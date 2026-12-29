@@ -60,6 +60,11 @@ LINK_RE = re.compile(r"\]\(([^)]+)\)")
 CODE_BLOCK_RE = re.compile(r"```.*?```", re.DOTALL)
 INLINE_CODE_RE = re.compile(r"`[^`\n]*`")
 URL_RE = re.compile(r"https?://\S+")
+EVIDENCE_REF_RE = re.compile(
+    r"(?:stats|profile|cleaned|cleaning_log|row_audit|source_snapshot|figures|result|verification_report|qa_report|provenance)\.(?:json|csv|md)"
+    r"|figures/[\w./-]+|图\s*\d+|表\s*\d+|figure\s+\d+|table\s+\d+",
+    re.IGNORECASE,
+)
 REQUIRED_EVIDENCE = ["profile.json", "stats.json", "provenance.json"]
 
 
@@ -93,6 +98,13 @@ def _section_body(text: str, patterns: list[str]) -> str | None:
             break
         body.append(line)
     return "\n".join(body) if active_level is not None else None
+
+
+def task_answer_body(text: str) -> str | None:
+    """Return the body of the task-answer section, or None when absent."""
+
+    body = _section_body(text, REQUIRED_SECTIONS["task_answers"])
+    return body.strip() if body is not None else None
 
 
 def _check_sections(text: str) -> dict[str, Any]:
@@ -224,6 +236,8 @@ def _check_task_completion(text: str) -> dict[str, Any]:
         issues.append("task-answer section is still the draft placeholder")
     if len(compact) < 20:
         issues.append("task-answer section has too little content")
+    if not EVIDENCE_REF_RE.search(body):
+        issues.append("task answers do not cite a specific evidence file, figure or table")
     if issues:
         return {
             "id": "task_completion",
@@ -501,4 +515,4 @@ def write_qa(run_dir: str | Path, *, report_path: str | Path | None = None, stri
     return qa
 
 
-__all__ = ["REQUIRED_SECTIONS", "check_report", "write_qa"]
+__all__ = ["REQUIRED_SECTIONS", "check_report", "task_answer_body", "write_qa"]

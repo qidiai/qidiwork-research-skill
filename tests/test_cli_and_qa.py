@@ -274,6 +274,11 @@ def test_output_contract_required_fields_gate_and_preservation(tmp_path: Path):
     run = tmp_path / "run"
     logs = ["--log-dir", str(tmp_path / "logs"), "--log-level", "ERROR"]
     assert analyze.main(["pipeline", "--input-dir", str(input_dir), "--out", str(run), "--target", "value", "--group", "group", *logs]) == 0
+    brief = read_json(run / "task_brief.json")
+    assert brief["task_found"] is True
+    assert any("Compare value between groups" in item for item in brief["questions"])
+    assert "Compare value between groups" in (run / "report.md").read_text(encoding="utf-8")
+    assert read_json(run / "result.json")["results"]["task_answers"]["status"] == "draft"
     _complete_report(run)
 
     # Strict QA and task answers pass, but the missing contract field blocks success.
@@ -299,6 +304,8 @@ def test_output_contract_required_fields_gate_and_preservation(tmp_path: Path):
     assert final["answer"] == "Treatment group mean is higher than control."
     assert final["primary_p"] == read_json(run / "stats.json")["group_tests"][0]["p_value_fdr"]
     assert final["group_rows"] == [{"batch": "control", "count": 24}, {"batch": "treatment", "count": 24}]
+    assert final["results"]["task_answers"]["status"] == "final"
+    assert "stats.json" in final["results"]["task_answers"]["text"]
     assert read_json(run / "provenance.json")["stages"][-1]["status"] == "success"
 
     # Agent-added task fields survive a later assemble (deep preservation).

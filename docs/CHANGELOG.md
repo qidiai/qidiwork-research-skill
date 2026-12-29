@@ -2,6 +2,14 @@
 
 按时间倒序记录。格式：日期 / 变更 / 原因 / 验证。
 
+## 2026-12-29 — v0.6.0：task.md 问题摘录、证据引用门禁与结果回填任务回答
+
+- **任务答案闭环**：此前 `report.md` 只放通用占位文字，`task.md` 的具体问题与 `output_contract` 字段需要 Agent 自己重新翻找；最终答案只留在 Markdown，`result.json` 不含正文。v0.6.0 新增 `scripts/task_brief.py`，在 profile 阶段机械摘录任务问题/要求（最多 8 条）与契约必填字段，写 `task_brief.json/md`，`discover` 文本显示 4 条摘录与字段，`--json` 增加摘要；报告草稿的「任务回答」启动即列出问题与必填字段。
+- **QA 任务引用检查**：`task_completion` 在最终状态下额外要求答案正文引用具体证据文件（如 `stats.json`）、图号或表号，否则记 warn；严格检查与 `assemble --status success` 阻断空泛回答。仍不判断答案科学正确性。
+- **结果回填**：`assemble` 从最终报告抽取「任务回答」正文写入 `result.json.results.task_answers`（`status=draft|final|missing`、`source`、`text`，最长 12000 字符）；status 仅在 QA `task_completion` pass 时为 final。
+- **验证**：`python -m pytest tests -q` → **56 passed**；契约测试新增断言：`task_brief` 提取到 “Compare value between groups.”，报告草稿包含该问题，pipeline 结果 `task_answers.status=draft`；`_complete_report` 后 success 结果 `status=final` 且正文包含 `stats.json`；5 个 demo 仍 `ALL_OK`、verify 7/7。
+- **文档**：README、SKILL、SUBMISSION、docs/DESIGN、docs/KNOWN-ISSUES、docs/REQUIREMENTS、references/contracts、references/minimal-example、references/report-checklist 同步到 v0.6.0。
+
 ## 2026-12-29 — v0.5.0：按任务书补齐原始快照、代码快照、复现说明与审计轨迹
 
 - **任务书硬要求**：官方 `task.md` 的 Skill 运行输出要求明确列出“原始快照、规则表、日志、代码和版本”。v0.4.0 虽已把输入哈希、命令、版本写入 provenance 并在 Skill 目录保留代码，但输出目录本身缺少原始快照与代码副本，可能在“结果完整性 / 结果可核验性”失分。

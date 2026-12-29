@@ -1,7 +1,7 @@
 # SUBMISSION — QidiWork Research Analysis Skill
 
 > 玻尔 AI 产品挑战赛 Skill 共创（共创三群）/ 科研多步骤数据分析方向。
-> **当前状态：v0.5.0 本地验证版；公开 GitHub：<https://github.com/qidiai/qidiwork-research-skill>；三组对照尚未实测。** 官方 12 月赛 attempt 185858 总得分 **73/100**（逐项明细未公开）；v0.3.0 后续提交因平台模型网关 HTTP 400 未出分。任何具体增益数字都将在实验完成后如实填写；本文件当前不填造数字。
+> **当前状态：v0.6.0 本地验证版；公开 GitHub：<https://github.com/qidiai/qidiwork-research-skill>；三组对照尚未实测。** 官方 12 月赛 attempt 185858 总得分 **73/100**（逐项明细未公开）；v0.3.0 后续提交因平台模型网关 HTTP 400 未出分。任何具体增益数字都将在实验完成后如实填写；本文件当前不填造数字。
 
 ## 一、好任务：真实问题是什么
 
@@ -31,6 +31,7 @@
 | 证据链 | 输入 SHA-256、清洗日志（每步行数/单元格变化）、统计 JSON、图登记、命令/版本/trace_id 全部落盘 |
 | 独立复算 | `verify` 重读原始输入、重放清洗、复算统计量与 BH-FDR、核对每一条源行审计和每个散点；`assemble --status success` 必须同时通过严格 QA 与独立核验 |
 | 原始快照与代码证据 | 输出保留 `source_snapshot.csv`、`code/`（脚本+配置+manifest）、`reproduce.md`、`audit_trail.md`；对应官方任务书的“原始快照、规则表、日志、代码和版本”要求 |
+| 任务答案闭环 | `task_brief.json/md` 自动摘录 `task.md` 问题与 `output_contract` 字段并带入报告草稿；QA 要求答案引用具体证据文件/图/表；最终答案回填 `result.json.results.task_answers` |
 | 不静默处理 | 默认不清洗；每步清洗显式配置；缺失/异常/零方差/小样本都进入 warnings/exceptions/uncertainty |
 | 报告质量 Rail | 检查必需章节、占位符、图引用存在性、证据文件、数字可追溯性；fail 会阻断 `success` |
 | 复用四项科研扩展 | 分层经验银行（提示）、多维假设评估（辅助排序）、轨迹压缩（多轮分析轨迹）、报告质量检查（已泛化）；修复了审计发现的范围/排序/TTL 问题 |
@@ -53,6 +54,7 @@
 - **2026-12-28 可用性补强**：SKILL 的官方环境命令改为 `/skills/weekly-skill/scripts/analyze.py` 绝对路径（工作目录 `/app/work` 可直接执行）；`output_contract` 支持字段列表、`required_fields`、`fields`、`schema.properties` 与普通字段映射；新增 `assemble --extra-result <json>`，并递归保留 Agent 已添加到 `result.json` 的字段。
 - **2026-12-29 v0.4.0 深度补强**：修复 `--sql` 未贯穿 `clean`/`provenance`/`profile` 的血缘断链，SQLite 多表 JOIN 现在从查询结果开始清洗并写入全链路；新增独立 `verify`（7 项检查）与散点图逐点数据回查；`assemble --status success` 自动要求核验通过；`--extra-result` 支持 `$map` 数组改名投影。`python -m pytest tests -q` 为 56 passed，5 个 demo 全部 QA 与核验通过。
 - **2026-12-29 v0.5.0 证据完整化**：按官方任务书补齐输出证据包：`source_snapshot.csv`（全部原始读入行 + `_source_row`）、`code/`（运行时脚本、requirements、清洗配置与 manifest）、`reproduce.md`、`audit_trail.md`。`verify` 的 `input_integrity` 现在还会逐值核对快照与原始数据；`result.json.evidence` 与 `provenance` 阶段记录同步登记。56 tests passed，5 个 demo 7/7 核验通过。
+- **2026-12-29 v0.6.0 任务答案闭环**：`task_brief` 自动提取 `task.md` 中可能的问题/要求与契约必填字段，`discover` 输出与报告草稿均可见；QA 的 `task_completion` 新增“必须引用具体证据文件/图/表”的提示；最终回答以 `results.task_answers`（status/source/text）写入 `result.json`。56 tests passed。
 - **审计修正**：原 PR !7492 的假设评分越界（LLM 返回 999 时总分 1506）已修复为 1–10 钳制与维度独立计分；TTL 查询不老化、OTLP 未按时间排序、空轨迹幽灵段、4 点不压缩等已有回归测试。
 
 ### 与已有方案的关系（诚实边界）

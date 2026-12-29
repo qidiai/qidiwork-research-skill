@@ -25,7 +25,7 @@ python /skills/weekly-skill/scripts/analyze.py discover --input-dir <输入目�
 python /skills/weekly-skill/scripts/analyze.py discover --input <数据文件>
 ```
 
-`discover` 只打印摘要：`task.md`、`case.json`、`case_id`、候选数据文件、选中的数据、SQLite 表、`output_contract` 字段摘要；不会把整篇任务或整份数据塞进上下文。
+`discover` 只打印摘要：`task.md`、`case.json`、`case_id`、候选数据文件、选中的数据、SQLite 表、`output_contract` 字段摘要，以及从 `task.md` 机械摘录的待回答问题/要求；不会把整篇任务或整份数据塞进上下文。随后 `profile` 会把完整问题摘录写入 `task_brief.json/md`，并带入 `report.md` 的「任务回答」草稿。
 
 选择规则：
 - 显式 `--input` 优先；否则按 `--input-dir`、`QIDI_INPUT_DIR`、`/input`、`./input` 查找；
@@ -57,7 +57,7 @@ python /skills/weekly-skill/scripts/analyze.py pipeline \
 
 - SQLite 单表自动选；多表用 `--table <表名>`，联表/聚合/行号查询直接用 `--sql "SELECT ... JOIN ..."`（只读连接，仅接受 `SELECT` / `WITH`）。多表配合 `--sql` 不需要再给 `--table`。`--sql` 会贯穿 `profile`、`clean`（清洗的是查询结果，不是原始表）、`provenance` 与独立核验，不能被后续步骤丢掉。
 - 未给 `target/group` 时会使用 `profile` 候选提示作启发式选择；**必须对照 `task.md` 验证**，不确定时显式传入，不可把候选当事实。
-- `pipeline` 输出 `profile.json/md`、`source_snapshot.csv`（原始数据快照，含 `_source_row`）、`cleaned.csv`、`cleaning_log.json`、`row_audit.csv`（源数据行 → 分析行，保留/移除与步骤原因）、`stats.json`、相关矩阵 CSV、`figures/*.png + figures.json + figures/target_scatter_points.csv`、`report.md`、`qa_report.json`、`verification_report.json/md`、`audit_trail.md`、`reproduce.md`、`code/`（运行时脚本、requirements 与清洗配置快照）、`provenance.json`、`result.json`。退出码 0 = 草稿生成且非严格 QA、独立核验无阻断；2 = 有阻断；1 = 命令失败。
+- `pipeline` 输出 `profile.json/md`、`source_snapshot.csv`（原始数据快照，含 `_source_row`）、`task_brief.json/md`（`task.md` 问题摘录、契约必填字段）、`cleaned.csv`、`cleaning_log.json`、`row_audit.csv`（源数据行 → 分析行，保留/移除与步骤原因）、`stats.json`、相关矩阵 CSV、`figures/*.png + figures.json + figures/target_scatter_points.csv`、`report.md`、`qa_report.json`、`verification_report.json/md`、`audit_trail.md`、`reproduce.md`、`code/`（运行时脚本、requirements 与清洗配置快照）、`provenance.json`、`result.json`。退出码 0 = 草稿生成且非严格 QA、独立核验无阻断；2 = 有阻断；1 = 命令失败。
 
 **`pipeline` 默认只产出 `partial` 通用 EDA 草稿，不是成品。** 最终必须按第 4 节完成并过严格 QA。
 
@@ -104,7 +104,7 @@ python /skills/weekly-skill/scripts/analyze.py assemble --run-dir <run_dir> --st
 
 ## 4. 把草稿变成成品（硬门槛）
 
-1. 打开 `report.md`，把 **`## 任务回答`** 中的草稿文字替换为逐项回答（中文/英文标题均可：`## Task answers`）。每项写清：问题 → 结论 → 关键数值/证据位置 → 限制；不要只写“见结果”。
+1. 打开 `report.md`，把 **`## 任务回答`** 中的草稿文字替换为逐项回答（中文/英文标题均可：`## Task answers`）。草稿中已带入 `task_brief` 摘录的问题/要求与 `output_contract` 必填字段，逐项核对、不要漏答。每项写清：问题 → 结论 → 关键数值/证据位置 → 限制；**必须引用具体证据文件（如 `stats.json`）、图号或表号**，不要只写“见结果”。（QA 的 `task_completion` 会检查是否有具体证据引用；最终答案也会写入 `result.json.results.task_answers`。）
 2. 删除报告中的草稿标记：状态行的「自动 EDA 草稿 / Automatic EDA draft」、不确定性里的「通用 EDA 草稿 / generic EDA draft」以及「任务回答草稿 / Task-answer draft」。
 3. 若任务需要回归、分类、时间序列、敏感性分析或额外检验，自己写补充脚本到 run 目录（或在报告引用其输出），把脚本/结果作为证据登记；不要声称本工具自动完成了这些。
 4. 运行严格检查与封装：
@@ -117,7 +117,7 @@ python /skills/weekly-skill/scripts/analyze.py assemble --run-dir <run_dir> --st
 
 **成功门槛（硬约束）：**
 - `assemble` 会按当前报告重新跑严格 QA，并重新运行独立核验，不信任旧 `qa_report.json` 或旧 `verification_report.json`；报告/统计/清洗/图表/点数据在检查后被改动都会被重新检查。
-- 任一 warning 或 fail（草稿标记、任务回答为空/过短、数字不可追溯、缺图/缺证据、哈希不一致等）都会把 `success` 降级为 `partial`，`assemble` 退出码 2；`pipeline --status success` 同样受此门槛约束。
+- 任一 warning 或 fail（草稿标记、任务回答为空/过短/没有具体证据引用、数字不可追溯、缺图/缺证据、哈希不一致等）都会把 `success` 降级为 `partial`，`assemble` 退出码 2；`pipeline --status success` 同样受此门槛约束。
 - `hash_consistency` 核对 input → profile/cleaning → stats → 当前 `cleaned.csv` 的哈希与 stats shape；重新清洗后不重算 stats 会被判 fail。图表引用和 artifact 登记也必须位于 run 目录内，不能引用外部文件。
 - 独立核验的 `input_integrity`（含 `source_snapshot.csv` 逐值比对）、`hash_chain`、`clean_replay`、`row_audit`、`stats_recompute`、`figure_points` 任何一项 fail 都会把 `success` 降级为 `partial`；它验证的是输入→清洗→行映射→统计→散点的可复算性，不替代研究设计判断。
 - 最终输出还要保留证据包：`source_snapshot.csv`、`code/`、`code/manifest.json`、`reproduce.md`、`audit_trail.md`；它们由 `assemble` 生成并登记进 `result.json.evidence`，对应官方任务书的“原始快照、规则表、日志、代码和版本”要求。
@@ -127,7 +127,7 @@ python /skills/weekly-skill/scripts/analyze.py assemble --run-dir <run_dir> --st
 ## 5. 输出契约与平台提交
 
 1. 先读 `/input/case.json` 的 `output_contract`；`discover` 会打印其字段摘要（若为文件引用，读该文件）。
-2. `result.json` 至少含：`case_id`, `status`（success/partial/failed）, `source`, `summary`, `results`, `evidence`, `uncertainty`, `exceptions`, `change_records`, `qa`, `verification`, `extensions`, `trace_id`。
+2. `result.json` 至少含：`case_id`, `status`（success/partial/failed）, `source`, `summary`, `results`（含 `task_answers` 记录：状态/来源/正文）, `evidence`, `uncertainty`, `exceptions`, `change_records`, `qa`, `verification`, `extensions`, `trace_id`。
 3. `discover` 会解析 `output_contract` 的常见写法（字段名列表、`required_fields`、`fields`、`schema.properties`、字段→说明的普通对象）。若它要求本 Skill 信封之外的字段：把字段写成 `result_extra.json`（可嵌套）。值可写 `$.stats.group_tests[0].p_value_fdr` 这样的引用，会自动解析 `stats`/`profile`/`cleaning`/`result`/`provenance`，避免手抄数字；数组可用 `{"$map":"$.stats.group_summary","columns":{"batch":"group","count":"n"}}` 做改名投影；然后运行 `assemble --status success --extra-result result_extra.json`。也可以先 assemble 再手动补 `result.json`，**再次 assemble 会递归保留已有结果中 Agent 添加的字段**（冲突时内置计算值优先；`status`/`qa`/`verification`/`evidence`/`trace_id` 不允许被覆盖）。契约必填顶层字段仍缺失时，`success` 会降级为 `partial` 并返回 2；`discover` 的 `required_fields` 要逐项核对。
 4. 最终 `result.json` 与任务要求的产物写到 `/app/output/`（或题面指定位置）。不要只留在临时目录；建议在 `/app/work/<case_id>` 运行后复制最终文件，或直接 `--out /app/output`。不要把日志、调试文件、原始输入副本留在正式输出目录。
 5. 原契约字段名不同时建立映射并补齐；不要删除已有证据键。实际 `case.json` 尚未拿到时，以实际文件为准，不猜字段、不编造分值。
@@ -140,6 +140,7 @@ python /skills/weekly-skill/scripts/analyze.py assemble --run-dir <run_dir> --st
 - `trajectory_compressor.py`：多轮尝试的可选轨迹压缩；不参与主流程。
 - `verify_run.py`：`verify` / `assemble` 调用；从原始输入独立重放并核验，不能证明研究设计正确。
 - `evidence_bundle.py`：写原始快照、代码/配置快照、`reproduce.md`、`audit_trail.md` 与 `code/manifest.json`；供人复核与重新运行。
+- `task_brief.py`：从 `task.md` 机械摘录待回答问题/要求与 `output_contract` 必填字段；只作阅读清单，不是答案，必须回读完整任务文件。
 - `report_quality.py`：`qa` / `assemble` 调用；只检查结构、证据与数字追溯，不证明科学正确性。
 - Python 3.10+；运行依赖 numpy / pandas / scipy / matplotlib；分析不联网；SQLite 只读（`PRAGMA query_only=ON`，SQL 仅 SELECT/WITH）；不修改原始输入。
 
@@ -153,6 +154,7 @@ python /skills/weekly-skill/scripts/analyze.py assemble --run-dir <run_dir> --st
 - [ ] `qa --strict` 无 warning / fail；`assemble --status success` 退出 0 且 `result.json.status=success`。
 - [ ] `verify` 返回 0，`verification_report.json` 7/7 通过；清洗、统计或图表改过后重新运行过核验。
 - [ ] 输出目录含 `source_snapshot.csv`、`code/`、`reproduce.md`、`audit_trail.md`，且均在 `result.json.evidence` 中登记。
+- [ ] `task_brief.json` 存在；报告中已逐项回答 `task_brief` 问题并引用具体证据；`result.json.results.task_answers.status=final`。
 - [ ] `output_contract` 必填顶层字段齐全；最终文件在 `/app/output` 或题面指定位置。
 - [ ] 输出目录没有调试残留；没有把推断/相关写成因果，没有编造数字。
 

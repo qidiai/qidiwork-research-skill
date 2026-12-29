@@ -36,10 +36,11 @@ from profile_data import profile_dataframe, profile_file, profile_markdown
 from qidi_io import get_versions, now_iso, read_json, read_table, sha256_file, write_json
 from qidi_logging import configure_logging, get_logger, get_trace_id, log_environment, new_trace_id
 from report_builder import build_report
-from report_quality import write_qa
+from report_quality import task_answer_body, write_qa
+from task_brief import build_task_brief, format_task_brief, write_task_brief
 from verify_run import verify_run
 
-VERSION = "0.5.0"
+VERSION = "0.6.0"
 LOG = get_logger("qidi.analyze")
 
 APP_OUTPUT = Path("/app/output")
@@ -332,6 +333,13 @@ def do_profile(
     hints = suggest_for_profile(profile)
     profile["experience_hints"] = hints
     profile["dataset"]["snapshot"] = write_source_snapshot(frame, out)
+    brief = write_task_brief(out, discovery=discovery, case_id=str(profile["dataset"].get("id") or dataset_id))
+    profile["dataset"]["task_brief"] = {
+        "path": "task_brief.json",
+        "task_found": brief.get("task_found"),
+        "questions": len(brief.get("questions") or []),
+        "output_contract_required_fields": brief.get("output_contract_required_fields") or [],
+    }
     write_json(out / "profile.json", profile)
     (out / "profile.md").write_text(profile_markdown(profile), encoding="utf-8")
     prov = {
@@ -348,6 +356,7 @@ def do_profile(
         "clean_config": None,
         "citation": citation,
         "discovery": _discovery_for_provenance(discovery),
+        "task_brief": {"path": "task_brief.json", "task_found": brief.get("task_found"), "questions": len(brief.get("questions") or [])},
     }
     _save_prov(out, prov)
     LOG.info("profile stage done dir=%s elapsed_s=%.3f hints=%d", out, time.perf_counter() - started, len(hints))
@@ -519,6 +528,8 @@ def _artifact_evidence(run_dir: Path, *, report_name: str = "report.md") -> dict
         "profile.md": "human-readable data profile",
         "profile.json": "machine-readable data profile",
         "source_snapshot.csv": "raw input rows with 1-based _source_row (parsed values; raw file hash is authoritative)",
+        "task_brief.json": "mechanical extract of task.md questions/requirements and contract fields",
+        "task_brief.md": "human-readable task brief",
         "cleaning_log.json": "cleaning rules and step-by-step changes",
         "cleaned.csv": "cleaned analysis table",
         "row_audit.csv": "source row -> analysis row audit (kept/removed and reason)",
@@ -658,6 +669,21 @@ def do_assemble(
     if verification is not None and (out / "provenance.json").exists():
         prov = _read_provenance_or_error(out)
 
+    task_answer_record: dict[str, Any] = {"status": "missing", "source": resolved_report_name if has_report else None, "text": None}
+    if has_report:
+        try:
+            report_text_now = report_path.read_text(encoding="utf-8")
+            answer_body = task_answer_body(report_text_now)
+            if answer_body:
+                answer_check = next((check for check in (qa or {}).get("checks", []) if check.get("id") == "task_completion"), None)
+                task_answer_record = {
+                    "status": "final" if answer_check and answer_check.get("status") == "pass" else "draft",
+                    "source": resolved_report_name,
+                    "text": answer_body[:12000] + ("…" if len(answer_body) > 12000 else ""),
+                }
+        except Exception as exc:  # noqa: BLE001
+            LOG.warning("could not extract task answers from report: %s", exc)
+
     source: dict[str, Any] = {"input": dict(prov.get("input") or {})}
     if prov.get("citation"):
         source["citation"] = prov.get("citation")
@@ -757,6 +783,7 @@ def do_assemble(
             "headline": headline,
             "statistics_ref": "stats.json" if stats else None,
             "report_ref": resolved_report_name if has_report else None,
+            "task_answers": task_answer_record,
         },
         "evidence": {},
         "uncertainty": uncertainty,
@@ -875,6 +902,7 @@ def do_assemble(
         "qa_report": "qa_report.json" if qa else None,
         "verification_report": "verification_report.json" if (out / "verification_report.json").exists() else None,
         "source_snapshot": "source_snapshot.csv" if (out / "source_snapshot.csv").exists() else None,
+        "task_brief": "task_brief.json" if (out / "task_brief.json").exists() else None,
         "audit_trail": "audit_trail.md" if (out / "audit_trail.md").exists() else None,
         "reproduce": "reproduce.md" if (out / "reproduce.md").exists() else None,
         "code_manifest": "code/manifest.json" if (out / "code" / "manifest.json").exists() else None,
@@ -997,10 +1025,21 @@ def _args_dict(args: argparse.Namespace) -> dict[str, Any]:
 
 def cmd_discover(args: argparse.Namespace) -> int:
     discovery = discover_inputs(explicit_input=args.input, input_dir=args.input_dir)
+    brief = build_task_brief(discovery)
     if args.json:
-        print(json.dumps(discovery, ensure_ascii=False, indent=2))
+        payload = dict(discovery)
+        payload["task_brief"] = {
+            "task_file": brief.get("task_file"),
+            "task_found": brief.get("task_found"),
+            "questions": brief.get("questions") or [],
+            "output_contract_required_fields": brief.get("output_contract_required_fields") or [],
+        }
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
     else:
         print(format_discovery(discovery))
+        compact = format_task_brief(brief)
+        if compact:
+            print(compact)
     return 0
 
 

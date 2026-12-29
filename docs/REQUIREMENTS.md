@@ -66,6 +66,7 @@
 
 - `profile.json` / `profile.md`：数据结构与质量剖析。
 - `source_snapshot.csv`：原始数据快照（解析值，含 1 起 `_source_row`）；原始文件字节与哈希仍以输入文件为准。
+- `task_brief.json` / `.md`：从 `task.md` 机械摘录的问题/要求与 `output_contract` 必填字段；不包含答案，Agent 必须回读完整任务。
 - `cleaned.csv`、`cleaning_log.json`（执行清洗时）：清洗后的数据与每步规则、行数/单元格变化。
 - `stats.json`、`correlation_pearson.csv`、`correlation_spearman.csv`（执行统计时）。
 - `figures/*.png`、`figures.json`、`figures/target_scatter_points.csv`：图、登记信息与散点逐点数据。
@@ -75,9 +76,9 @@
 - `code/`、`code/manifest.json`、`reproduce.md`、`audit_trail.md`：运行时脚本/清洗配置快照、校验清单、复现说明与审计摘要。
 - `provenance.json`：命令、输入哈希、软件版本、参数、输出清单。
 - `result.json`：机器可读结果信封，包含至少
-  - `case_id`, `status`（`success` / `partial` / `failed`）、`source`（数据来源与哈希）、`results`、`evidence`、`uncertainty`、`exceptions`、`change_records`、`qa`、`verification`。
+  - `case_id`, `status`（`success` / `partial` / `failed`）、`source`（数据来源与哈希）、`results`（含 `task_answers` 状态/来源/正文）、`evidence`、`uncertainty`、`exceptions`、`change_records`、`qa`、`verification`。
 
-`report.md` 必须有「任务回答」章节；pipeline 默认 `partial`，只有填入真实任务回答并清除草稿标记、通过严格 QA（0 warning / 0 fail）且独立核验 7/7 通过后才允许 `success`。`assemble --status success` 会重新跑 QA 与独立核验；旧 QA/核验、缺失 QA、修改后的报告或数据都不会绕过。任何 warning/fail、核验失败、证据包写入失败、报告仍处草稿或契约必填顶层字段缺失都会降级 `partial` 并返回退出码 2。
+`report.md` 必须有「任务回答」章节，最终回答需引用具体证据文件/图/表；pipeline 默认 `partial`，只有填入真实任务回答并清除草稿标记、通过严格 QA（0 warning / 0 fail）且独立核验 7/7 通过后才允许 `success`。`assemble --status success` 会重新跑 QA 与独立核验；旧 QA/核验、缺失 QA、修改后的报告或数据都不会绕过。任何 warning/fail、核验失败、证据包写入失败、报告仍处草稿或契约必填顶层字段缺失都会降级 `partial` 并返回退出码 2。
 
 提交到玻尔题目时，须把 `output_contract` 的全部必需字段合并进 `result.json`；本 Skill 的附加字段只做补充，不覆盖原契约字段。已有 `result.json` 中的契约必填顶层字段在重新 assemble 时保留。
 
@@ -103,4 +104,4 @@
 
 ## 8. 约束与已知限制
 
-详见 `docs/KNOWN-ISSUES.md`。官方首轮（v0.2.0）得分 73/100；v0.3.0 后续提交因平台模型网关 HTTP 400 未出分，v0.5.0 待平台恢复后提交；三组对照（白板 Agent、简单 Prompt、同领域 Top SKILL）尚无实测数据，任何增益只能实测后填写。
+详见 `docs/KNOWN-ISSUES.md`。官方首轮（v0.2.0）得分 73/100；v0.3.0 后续提交因平台模型网关 HTTP 400 未出分，v0.6.0 待平台恢复后提交；三组对照（白板 Agent、简单 Prompt、同领域 Top SKILL）尚无实测数据，任何增益只能实测后填写。

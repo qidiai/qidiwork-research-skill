@@ -1,11 +1,11 @@
 # KNOWN ISSUES / 已知问题与待办
 
-> 按优先级排列。这里只记录真实存在的限制，不把未验证的东西写成能力。最近更新：2026-12-29（v0.5.0）。
+> 按优先级排列。这里只记录真实存在的限制，不把未验证的东西写成能力。最近更新：2026-12-29（v0.6.0）。
 
 ## P0 — 影响正式提交/结论
 
-- **官方固定案例与逐项评分不可见**：12 月赛 attempt 185858（v0.2.0）官方总分 **73/100**，逐项扣分明细未公开；v0.3.0 的 197804/197856/197906 在官方评测时触发模型网关 HTTP 400（evaluation_error，未出分；官方确认非提交格式问题，后续处理中）。v0.5.0 尚未提交。官方 `case.json` 的真实 schema、`output_contract` 的嵌套结构、`/input` 真实布局和 `/app/output` 约定尚未拿到；`discover` 只解析常见字段/路径，`assemble` 只对解析出的**顶层必填字段**做门禁检查，不能替代真实契约验证。
-- **更新后尚未取得官方新分数**：v0.5.0 的本地验证（56 tests、5 个 demo、独立核验 7/7）不能替代官方固定案例分数；模型网关恢复后需提交并复核。
+- **官方固定案例与逐项评分不可见**：12 月赛 attempt 185858（v0.2.0）官方总分 **73/100**，逐项扣分明细未公开；v0.3.0 的 197804/197856/197906 在官方评测时触发模型网关 HTTP 400（evaluation_error，未出分；官方确认非提交格式问题，后续处理中）。v0.6.0 尚未提交。官方 `case.json` 的真实 schema、`output_contract` 的嵌套结构、`/input` 真实布局和 `/app/output` 约定尚未拿到；`discover` 只解析常见字段/路径，`assemble` 只对解析出的**顶层必填字段**做门禁检查，不能替代真实契约验证。
+- **更新后尚未取得官方新分数**：v0.6.0 的本地验证（56 tests、5 个 demo、独立核验 7/7）不能替代官方固定案例分数；模型网关恢复后需提交并复核。
 - **三组对照尚未跑**：白板 Agent、简单 Prompt、GitHub 同领域 Top SKILL 都未实测；SUBMISSION 不填任何相对增益数字。Token Plan 已于 2026-12-17 收到；仍需在官方环境做公平对照。
 - **任务特定答案仍未自动完成**：`pipeline` 只产出通用 EDA 草稿（`partial`），`report.md` 自带「任务回答草稿」。必须由 Agent 按 `task.md` 补任务特定分析/结论、删草稿标记并通过严格 QA，才可能成为 `success`；这不是一键自动科研分析器。若真实题需要回归、分类、时间序列、因果识别或专业领域校验，必须另写补充脚本并登记证据。
 
@@ -24,6 +24,7 @@
 - **verify 只做一致性核验**：`verify` 能发现清洗、统计、行映射、散点和哈希链不一致，但不能判断统计方法选择、研究设计、因果解释或业务口径是否正确；散点图有逐点数据审计，直方图/箱线图/热图目前只做文件与来源哈希检查。手写的补充图表或额外分析不在自动 verify 范围内。
 - **原始快照是解析值快照，不是原文件字节副本**：`source_snapshot.csv` 保存 pandas 读入后的值（CSV 会按推断类型写回），因此行顺序/数值可核对，但原始文本格式、编码或前导零以原文件与 `profile.dataset.sha256` 为准；SQL 输入快照的是查询结果，原库表仍由原始文件哈希和 SQL 文本追溯。代码快照由 `assemble` 生成，`verify` 不强制比较它与当前安装脚本，仅纳入 evidence 哈希。
 - **对照增益证据仍缺**：白板 Agent / 简单 Prompt / Top SKILL 三组对照尚未运行；`verify` 和 56 个测试提升的是可复核性与可靠性，不等于已证明相对基础 Agent 的质量/效率提升。
+- **任务摘录是启发式**：`task_brief` 只机械提取问号/动作前缀/列表项与契约字段，可能漏掉隐含要求、表格内约束或图片/PDF 内容；Agent 必须回读完整 `task.md`。QA 只检查任务回答是否引用具体证据文件/图/表与基本长度，不能判断答案是否正确、完整或回答的是正确问题；`discover` 问题摘录与 `results.task_answers` 均不能替代人工核对。
 
 ## 已规避（2026-12-18 审计后修复）
 
@@ -48,6 +49,12 @@
 - **输出缺少原始快照/代码/审计日志**：此前只在 provenance 记路径与版本，不符合任务书“原始快照、规则表、日志、代码和版本”的显式证据要求。现由 `evidence_bundle.py` 生成 `source_snapshot.csv`、`code/`、`reproduce.md`、`audit_trail.md`，并写入 `result.json.evidence`；verify 逐值核对原始快照。
 - **核验阶段丢失 provenance 记录**：`do_verify` 写入磁盘后，`do_assemble` 使用旧内存对象会覆盖 verify stage；现在核验后重新加载 provenance，并保证 stages 顺序为 profile→clean→stats→figures→report→qa→verify→assemble。
 
+## 已规避（2026-12-29，v0.6.0）
+
+- **任务问题只存在于原始 task.md，报告草稿可能与任务脱节**：新增 `task_brief.py`，在 profile 阶段提取问题/要求与契约字段并写入 `task_brief.json/md`、`discover` 摘要和报告「任务回答」草稿；Agent 仍需逐项回答。
+- **最终答案只散落在报告中**：`assemble` 现在把任务回答正文回填到 `result.json.results.task_answers`（status/source/text），机器读取与人工读报告一致。
+- **任务回答只有 20 字符门槛、引用“见结果”也能过**：`task_completion` 增加具体证据文件/图/表引用检查；严格 QA 会阻断空泛回答。
+
 ## 许可/来源
 
 - 四个扩展移植自 `openJiuwen/jiuwenswarm` PR !7492（Apache-2.0，原文件版权华为 2026）；来源注释/版权保留在文件头与 `THIRD_PARTY_NOTICES.md`。根目录 `LICENSE` 为 Apache-2.0。
@@ -56,7 +63,7 @@
 
 ## 待办（优先级）
 
-1. **P0**：等待官方处理模型网关 HTTP 400，并在官方固定案例上跑通 v0.5.0，复核 `discover` 解析、`output_contract` 顶层与嵌套必填字段、`/app/output` 路径与新分数。
+1. **P0**：等待官方处理模型网关 HTTP 400，并在官方固定案例上跑通 v0.6.0，复核 `discover` 解析、`output_contract` 顶层与嵌套必填字段、`/app/output` 路径与新分数。
 2. **P0**：设计并跑三组基线（白板/简单 Prompt/Top SKILL）；把真实数字填入 SUBMISSION 与 README，未测不得写增益。
 3. **P0**：在干净环境按 `README.md` 安装 `requirements-dev.txt`，用未登录浏览器复验 GitHub；修完文档后重新 `build_skill_package.py` 并核对 manifest。
 4. **P1**：补任务特定分析模板（回归/分类/时间序列）、更语义化的数字/样本量核对、输出目录新鲜度/清理、可选依赖降级；后续可把直方图/箱线图也纳入逐点/分箱回查。
