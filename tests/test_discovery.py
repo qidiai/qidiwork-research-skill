@@ -31,6 +31,7 @@ def _write_basic_input(root: Path) -> Path:
         encoding="utf-8",
     )
     (input_dir / "noise.csv").write_text("unused\n1\n", encoding="utf-8")
+    (input_dir / "data_dictionary.md").write_text("# Dictionary\n`value` is measured in mmol/L; group A is control.\n", encoding="utf-8")
     return input_dir
 
 
@@ -42,9 +43,13 @@ def test_discover_prefers_case_reference_and_reports_contract(tmp_path: Path):
     assert result["case_id"] == "case-123"
     assert result["task_file"] == str((input_dir / "task.md").resolve())
     assert result["output_contract"]["required_fields"] == ["answer", "status"]
+    assert [item["relative_path"] for item in result["materials"]] == ["data_dictionary.md"]
+    assert result["materials"][0]["format"] == "md" and result["materials"][0]["sha256"]
     text = format_discovery(result)
     assert "selected_data:" in text
     assert "required_fields: answer, status" in text
+    assert "reference_materials (1; read before analysis):" in text
+    assert "data_dictionary.md" in text
     from input_discovery import _output_contract_summary
 
     assert _output_contract_summary({"output_contract": {"required_fields": ["answer", "status"]}}, tmp_path)["required_fields"] == ["answer", "status"]
@@ -134,3 +139,8 @@ def test_pipeline_auto_discovers_input_and_group(tmp_path: Path, capsys):
     provenance = read_json(run / "provenance.json")
     assert provenance["discovery"]["case_file"].endswith("case.json")
     assert provenance["discovery"]["output_contract"]["required_fields"] == ["answer", "status"]
+    assert provenance["discovery"]["materials"][0]["relative_path"] == "data_dictionary.md"
+    task_brief = read_json(run / "task_brief.json")
+    assert task_brief["materials"][0]["relative_path"] == "data_dictionary.md"
+    report = (run / "report.md").read_text(encoding="utf-8")
+    assert "data_dictionary.md" in report

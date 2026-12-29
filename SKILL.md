@@ -25,14 +25,14 @@ python /skills/weekly-skill/scripts/analyze.py discover --input-dir <输入目�
 python /skills/weekly-skill/scripts/analyze.py discover --input <数据文件>
 ```
 
-`discover` 只打印摘要：`task.md`、`case.json`、`case_id`、候选数据文件、选中的数据、SQLite 表、`output_contract` 字段摘要，以及从 `task.md` 机械摘录的待回答问题/要求；不会把整篇任务或整份数据塞进上下文。随后 `profile` 会把完整问题摘录写入 `task_brief.json/md`，并带入 `report.md` 的「任务回答」草稿。
+`discover` 只打印摘要：`task.md`、`case.json`、`case_id`、候选数据文件、选中的数据、SQLite 表、`output_contract` 字段摘要、`reference_materials`（数据字典/约束/附录等其他输入文件），以及从 `task.md` 机械摘录的待回答问题/要求；不会把整篇任务或整份数据塞进上下文。随后 `profile` 会把完整问题摘录与材料清单写入 `task_brief.json/md`，并带入 `report.md` 的「任务回答」草稿。
 
 选择规则：
 - 显式 `--input` 优先；否则按 `--input-dir`、`QIDI_INPUT_DIR`、`/input`、`./input` 查找；
 - `case.json` 的输入类路径引用优先于目录扫描；
 - 只有一个候选数据文件时自动选择；多个候选又没有引用时会报错并列出候选，这时才需要根据 `task.md` 用 `--input` / `--table` 明确指定。
 
-然后读取 `task.md` 与 `case.json`，提取：**要回答的问题、目标变量、分组、单位、语言、输出格式、请求/时间预算、`output_contract` 的必填字段**。不要假设数据一定是示例里的 Concrete/Iris/Wine。
+然后读取 `task.md`、`case.json` 以及 `reference_materials` 里的数据字典、字段语义、单位与纳排约束（逐个读原文，不要只看 task.md），提取：**要回答的问题、目标变量、分组、单位、语言、输出格式、请求/时间预算、`output_contract` 的必填字段**。不要假设数据一定是示例里的 Concrete/Iris/Wine。
 
 ## 1. 首轮最短路径
 
@@ -151,7 +151,7 @@ python /skills/weekly-skill/scripts/analyze.py assemble --run-dir <run_dir> --st
 
 ## 7. 最终检查清单
 
-- [ ] `discover` 选中了正确数据文件/表；已读 `task.md`、`case.json`、`output_contract`。
+- [ ] `discover` 选中了正确数据文件/表；已读 `task.md`、`case.json`、`output_contract` 与 `reference_materials` 中的数据字典/约束原文。
 - [ ] `report.md` 的「任务回答」是逐项真实答案，不是草稿；草稿标记已移除。
 - [ ] 样本量、清洗变化、统计前提/警告、效应量、不确定性、图表引用与限制都已写明。
 - [ ] `qa --strict` 无 warning / fail；`assemble --status success` 退出 0 且 `result.json.status=success`。

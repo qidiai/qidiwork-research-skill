@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
+from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
@@ -75,6 +76,14 @@ def _relative_posix(path: Path, root: Path) -> str:
         return path.resolve().relative_to(root.resolve()).as_posix()
     except (OSError, ValueError):
         return path.as_posix()
+
+
+def _file_sha256(path: Path) -> str:
+    digest = sha256()
+    with open(path, "rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 def _iter_files(root: Path, *, max_depth: int = 4) -> list[Path]:
@@ -510,6 +519,27 @@ def discover_inputs(
     if selected is not None and selected.suffix.lower() in {".sqlite", ".sqlite3", ".db"}:
         table, tables, table_mode = _sqlite_selection(selected, table_hints, chosen, explicit_table, has_sql)
 
+    known_paths = {p.resolve() for p in [task_file, case_file, *candidate_paths] if p is not None}
+    materials: list[dict[str, Any]] = []
+    for path in _iter_files(root, max_depth=4):
+        try:
+            resolved = path.resolve()
+            if resolved in known_paths or not resolved.is_file() or path.name.startswith("."):
+                continue
+            stat = resolved.stat()
+            materials.append(
+                {
+                    "path": str(resolved),
+                    "relative_path": _relative_posix(resolved, root),
+                    "format": resolved.suffix.lower().lstrip(".") or "text",
+                    "bytes": int(stat.st_size),
+                    "sha256": _file_sha256(resolved),
+                }
+            )
+        except OSError as exc:
+            LOG.warning("could not inventory reference material path=%s error=%s", path, exc)
+    materials.sort(key=lambda item: item["relative_path"])
+
     case_id: str | None = None
     for key in CASE_ID_KEYS:
         value = case_payload.get(key)
@@ -524,6 +554,7 @@ def discover_inputs(
         "case_id": case_id,
         "data_file": str(selected) if selected else None,
         "data_candidates": candidates,
+        "materials": materials,
         "selection": chosen,
         "table": table,
         "tables": tables,
@@ -559,6 +590,11 @@ def format_discovery(result: dict[str, Any]) -> str:
     lines.append(f"data_candidates ({len(result.get('data_candidates', []))}):")
     for item in result.get("data_candidates", []):
         lines.append(f"  - {item['relative_path']} ({item['format']}, {item['bytes']} bytes)")
+    materials = result.get("materials") or []
+    if materials:
+        lines.append(f"reference_materials ({len(materials)}; read before analysis):")
+        for item in materials:
+            lines.append(f"  - {item['relative_path']} ({item['format']}, {item['bytes']} bytes)")
     contract = result.get("output_contract") or {}
     if not contract.get("present"):
         lines.append("output_contract: not present in case.json")

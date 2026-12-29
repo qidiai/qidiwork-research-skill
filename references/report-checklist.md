@@ -38,6 +38,7 @@
 - 任务目标与主/次分析；target、group 如何确定；α 水平。
 - 清洗步骤与顺序；缺失/异常处理；样本量变化。
 - 统计方法名称与假设；多重比较校正方式（本 Skill 默认 BH-FDR）；Shapiro-Wilk、Levene、95% CI 等实际计算结果。任务指定方向时使用 `--contrast LEFT:RIGHT` 并引用 `stats.json.contrasts`，不要在正文或脚本里自行翻符号。
+- `reference_materials` 中的数据字典、单位、字段语义和纳排规则必须逐个读原文并在报告方法/限制中说明；不要只看 `task.md` 或凭列名猜测。
 - 软件/版本、脚本路径、trace_id、命令（provenance）。
 
 ### 数据质量

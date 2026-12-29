@@ -1,7 +1,7 @@
 # SUBMISSION — QidiWork Research Analysis Skill
 
 > 玻尔 AI 产品挑战赛 Skill 共创（共创三群）/ 科研多步骤数据分析方向。
-> **当前状态：v0.8.0 本地验证版；公开 GitHub：<https://github.com/qidiai/qidiwork-research-skill>；三组正式对照尚未实测。** 官方 12 月赛 attempt 185858 总得分 **73/100**（逐项明细未公开）；v0.3.0 后续提交及 v0.8.0 attempt 198029 均因平台评测异常（evaluation_error，未出分）未取得分数；官方已说明此前同类失败为模型网关 HTTP 400、非提交格式问题，处理中。当前有效最高分仍为 73。已完成本地四任务两轮对照试点（不是官方分数，见第三节）。
+> **当前状态：v0.9.0 本地验证版；公开 GitHub：<https://github.com/qidiai/qidiwork-research-skill>；三组正式对照尚未实测。** 官方 12 月赛 attempt 185858 总得分 **73/100**（逐项明细未公开）；v0.3.0 后续提交及 v0.8.0 attempt 198029 均因平台评测异常（evaluation_error，未出分）未取得分数；官方已说明此前同类失败为模型网关 HTTP 400、非提交格式问题，处理中。v0.9.0 新增参考材料清点，尚未提交。当前有效最高分仍为 73。已完成本地四任务两轮对照试点（不是官方分数，见第三节）。
 
 ## 一、好任务：真实问题是什么
 
@@ -27,7 +27,7 @@
 
 | 设计 | 说明 |
 |---|---|
-| 先找输入，后读题 | `discover` 先解析 `/input`、`task.md`、`case.json`、数据候选与 `output_contract` 摘要；不硬编码固定数据集答案 |
+| 先找输入，后读题 | `discover` 解析 `/input`、`task.md`、`case.json`、数据候选、`output_contract` 与 `reference_materials`（数据字典/约束/附录）；不硬编码固定数据集答案 |
 | 证据链 | 输入 SHA-256、清洗日志（每步行数/单元格变化）、统计 JSON、图登记、命令/版本/trace_id 全部落盘 |
 | 独立复算 | `verify` 重读原始输入、重放清洗、复算统计量与 BH-FDR、核对每一条源行审计和每个散点；`assemble --status success` 必须同时通过严格 QA 与独立核验 |
 | 原始快照与代码证据 | 输出保留 `source_snapshot.csv`、`code/`（脚本+配置+manifest）、`reproduce.md`、`audit_trail.md`；对应官方任务书的“原始快照、规则表、日志、代码和版本”要求 |

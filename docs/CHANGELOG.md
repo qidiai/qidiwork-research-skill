@@ -2,6 +2,13 @@
 
 按时间倒序记录。格式：日期 / 变更 / 原因 / 验证。
 
+## 2026-12-29 — v0.9.0：reference_materials 清点，避免漏读数据字典与约束
+
+- **原因**：官方题面与运行契约要求先读数据字典、字段语义和约束，固定案例包含科研材料；v0.8.0 的 `discover` 只列 task/case/数据候选，可能漏掉输入目录中的数据字典/附录。
+- **实现**：`discover_inputs` 新增 `materials`（排除 task/case 与数据候选，记录相对路径、格式、字节数、SHA-256）；`format_discovery` 输出 `reference_materials (...; read before analysis)`；`provenance.discovery`、`task_brief.json/md` 与报告「数据与方法」页同步列出；SKILL 明确开始分析前必须逐个读材料原文，最终清单加入该项。
+- **验证**：`tests/test_discovery.py` 的输入目录加入 `data_dictionary.md`，断言 discover 文本/JSON、provenance、task_brief 与 report 均包含该材料；`python -m pytest tests -q` → **56 passed**。
+- **版本/状态**：`VERSION = 0.9.0`；已提交的 attempt 198029 使用 v0.8.0，当前有效最高分仍为 73；v0.9.0 待平台恢复后提交。
+
 ## 2026-12-29 — v0.8.0：定向对比与本地对照试点驱动的效率修复
 
 - **本地公平对照试点（Concrete/Iris/Wine/两表 Wine JOIN，各两轮，非官方）**：第一轮 baseline 99 请求/114 工具调用/24.14 分钟/57 文件，v0.8 95/114/19.06/208；第二轮 baseline 90/113/37.86/67，v0.8 109/134/23.75/204。两轮合计 baseline 189/227/62.00/124，v0.8 204/248/42.81/412；所有条件数值正确，v0.8 每轮 QA 9/9、verify 7/7。Concrete 单任务第一轮 v0.6→v0.7→v0.8 的请求为 59→37→23。单轮波动很大（Concrete baseline 2.95→7.91 分钟等），四组并发会噪声化墙钟；两轮合计 v0.8 请求/工具更多但观测墙钟更少，效率结论是混合的，不能替代官方固定案例/多轮对照。完整方法、数值与限制见 [`docs/BENCHMARK-2026-12-29.md`](BENCHMARK-2026-12-29.md)；四任务输入与真值在 `benchmarks/pilot-20261229/`。**不是官方分数。**

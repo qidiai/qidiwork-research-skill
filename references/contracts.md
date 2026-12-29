@@ -170,7 +170,7 @@
 
 ## 6.3 task_brief.json 与 results.task_answers
 
-`task_brief.json`（profile 阶段生成）包含 `task_file`、`task_found`、`task_sha256`、`task_excerpt`（前 3000 字符）、`questions`（最多 8 条机械摘录）与 `output_contract_required_fields`。它是阅读清单，不含答案；`task_brief.md` 为可读版本。
+`task_brief.json`（profile 阶段生成）包含 `task_file`、`task_found`、`task_sha256`、`task_excerpt`（前 3000 字符）、`questions`（最多 8 条机械摘录）、`output_contract_required_fields` 与 `materials`（其他输入文件：数据字典/约束/附录，含 path、relative_path、format、bytes、sha256）。它是阅读清单，不含答案；`task_brief.md` 为可读版本；`discover` 的 `reference_materials` 使用同一材料清单。SKILL 要求分析前逐个读取材料原文，报告方法页也列出这些材料。
 
 `result.json.results.task_answers`：
 
@@ -215,7 +215,7 @@
  "input": {"path": "...", "sha256": "...", "format": "...", "table": null, "sql": null, "n_rows": 0, "n_columns": 0},
  "parameters": {"dataset_id": "...", "target": null, "group": null, "alpha": 0.05},
  "clean_config": {"path": null, "sha256": null, "steps_executed": 0},
-  "discovery": {"input_root": "...", "task_file": "...", "case_file": "...", "case_id": "...", "selection": "case_reference", "output_contract": {...}},
+  "discovery": {"input_root": "...", "task_file": "...", "case_file": "...", "case_id": "...", "selection": "case_reference", "materials": [{"relative_path": "data_dictionary.md", "format": "md", "bytes": 0, "sha256": "..."}], "output_contract": {...}},
  "citation": "..."}
 ```
 

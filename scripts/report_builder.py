@@ -318,6 +318,16 @@ def build_report(
                 )
             )
         lines.append(_t(is_zh, f"- 分析参数：target={params.get('target')}；group={params.get('group')}；alpha={params.get('alpha')}。", f"- Analysis parameters: target={params.get('target')}; group={params.get('group')}; alpha={params.get('alpha')}."))
+        materials = ((provenance or {}).get("discovery") or {}).get("materials") or []
+        if materials:
+            names = "、".join(f"`{item.get('relative_path')}`" for item in materials[:12])
+            lines.append(
+                _t(
+                    is_zh,
+                    f"- 参考材料（分析前须核对原文）：{names}。字段语义、单位或纳排约束以材料原文为准。",
+                    f"- Reference materials (read and verify before analysis): {names}. Field semantics, units and inclusion rules follow the source materials.",
+                )
+            )
         lines.append(_t(is_zh, "- 显著性阈值与多重比较：alpha 见分析参数；组间检验与目标相关采用 BH-FDR 校正，效应量、样本量与不确定性一并报告。", "- Significance threshold: alpha is shown in analysis parameters; group tests and target correlations use BH-FDR adjustment, with effect sizes, sample sizes and uncertainty reported."))
         lines.append(_t(is_zh, "- 方法：数值摘要、分组检验（两组 Welch t，三组及以上单因素 ANOVA；效应量、Levene 方差齐性、Kruskal-Wallis 参考与分组 Shapiro-Wilk 正态性检查）与 Pearson/Spearman 相关；p 值做 BH-FDR 校正；两组均值差与 Pearson r 在适用时给出近似 95% CI。", "- Methods: numeric summaries; group tests (Welch t for two groups, one-way ANOVA for 3+ groups; effect sizes, Levene variance check, Kruskal-Wallis reference and per-group Shapiro-Wilk normality checks); Pearson/Spearman correlations; BH-FDR adjusted p-values; approximate 95% CIs for two-group mean differences and Pearson r where applicable."))
         lines.append(_t(is_zh, "- 工具：`scripts/analyze.py`（pandas / scipy / matplotlib）；运行环境见 `provenance.json`。", "- Tools: `scripts/analyze.py` (pandas / scipy / matplotlib); runtime versions are recorded in `provenance.json`."))

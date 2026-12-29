@@ -152,6 +152,7 @@ def build_task_brief(
         "task_excerpt": compact[:_MAX_EXCERPT_CHARS] + ("…" if len(compact) > _MAX_EXCERPT_CHARS else "") if compact else "",
         "questions": questions,
         "output_contract_required_fields": required_fields,
+        "materials": discovery.get("materials") or [],
         "error": error,
         "note": "Mechanical extract only; read the full task.md and verify every requirement. It contains no answers.",
     }
@@ -187,6 +188,13 @@ def write_task_brief(
     if brief.get("output_contract_required_fields"):
         lines.extend(["", "## output_contract required fields", ""])
         lines.extend(f"- `{field}`" for field in brief["output_contract_required_fields"])
+    materials = brief.get("materials") or []
+    lines.extend(["", "## Other input materials (read before analysis)", ""])
+    if materials:
+        for item in materials:
+            lines.append(f"- `{item.get('relative_path')}` ({item.get('format')}, {item.get('bytes')} bytes)")
+    else:
+        lines.append("- None listed beyond task/case/data.")
     if brief.get("error"):
         lines.extend(["", f"- Extraction warning: {brief['error']}"])
     lines.extend(["", "## Task excerpt (first 3000 characters)", "", "```text", brief.get("task_excerpt") or "", "```", ""])
@@ -206,6 +214,9 @@ def format_task_brief(brief: dict[str, Any], *, max_questions: int = 4) -> str:
     fields = brief.get("output_contract_required_fields") or []
     if fields:
         lines.append("  output_contract_required_fields: " + ", ".join(fields))
+    materials = brief.get("materials") or []
+    if materials:
+        lines.append("  materials: " + ", ".join(str(item.get("relative_path")) for item in materials[:8]))
     return "\n".join(lines)
 
 

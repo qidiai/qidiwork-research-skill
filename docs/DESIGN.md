@@ -49,12 +49,15 @@ qidiwork_research_skill/
 │   ├── qidi_logging.py       # 统一日志（控制台+按天文件，trace_id）
 │   ├── qidi_io.py            # 输入读取、哈希、JSON 输出、版本收集
 │   ├── input_discovery.py     # /input 自动发现、case/任务定位、契约摘要
+│   ├── task_brief.py         # task.md 问题摘录、契约字段与材料清单
 │   ├── profile_data.py       # 数据剖析
 │   ├── clean_data.py         # 规则驱动清洗与清洗日志
 │   ├── eda_stats.py          # 描述/分组统计、检验、相关
 │   ├── make_figures.py       # 图表
 │   ├── report_builder.py     # 通用 EDA 报告草稿
 │   ├── report_quality.py     # 报告质量 Rail
+│   ├── verify_run.py         # 原始输入重放、统计复算、行审计、散点回查
+│   ├── evidence_bundle.py    # 原始快照、代码/配置快照、复现说明、审计轨迹
 │   ├── analyze.py            # CLI 入口（分步与 pipeline）
 │   ├── experience_bank.py    # 分层经验银行（修正版）
 │   ├── hypothesis_evaluator.py # 多维假设评估（修正版）
@@ -63,6 +66,7 @@ qidiwork_research_skill/
 │   └── build_skill_package.py # 仅文本的提交包构建与资源限制校验
 ├── references/               # 给 Agent 的方法参考
 ├── templates/                # 清洗配置示例等
+├── benchmarks/               # 本地对照试点任务输入与真值（不进入提交 Skill 包）
 ├── examples/                 # 演示数据、运行结果（不进入提交 Skill 包）
 ├── tests/                    # 单测与端到端测试（不进入提交 Skill 包）
 ├── dist/                     # build_skill_package.py 产物（不提交到 Skill 文本包）
@@ -75,6 +79,7 @@ qidiwork_research_skill/
 
 - 每次 CLI 启动生成/接收 `trace_id`（环境变量 `QIDI_TRACE_ID`，否则随机 12 位十六进制）；所有日志行携带。
 - 命令行参数、cwd、Python/依赖版本、输入文件路径与 SHA-256 写入 `provenance.json` 与日志。
+- `discover` 把 `/input` 中除 task/case/数据候选以外的文件列入 `reference_materials`（相对路径、格式、字节数、SHA-256），并写入 provenance；`task_brief` 与报告方法页列出这些材料，SKILL 要求逐个读数据字典/约束原文。候选数据文件（如测试用 noise.csv 或 SQLite）不混入材料清单。
 - 日志行格式：`YYYY-MM-DDTHH:MM:SS+08:00 LEVEL logger function file.py:line [trace] message`。
 - 日志文件：`<log_dir>/app-YYYYMMDD.log`，按天滚动，保留 14 天（`QIDI_LOG_RETENTION_DAYS` 可改）。默认 `log_dir = ./logs`。
 
@@ -201,12 +206,13 @@ qidiwork_research_skill/
 - 无网络：测试数据先由 `examples/build_demo_data.py` 构建并提交到 examples/data（CSV/SQLite 文件由仓库保存，不随 Skill 包提交）。
 - 基线：先手动设计三组对照，未实测前不得在 SUBMISSION 填写具体提升数字。
 
-## 10. 当前实现状态（2026-12-29，v0.8.0）
+## 10. 当前实现状态（2026-12-29，v0.9.0）
 
 - 已实现：`discover/profile/clean/stats/figures/report/qa/verify/assemble/pipeline/hypotheses/compress-trace`；`input_discovery.py`、`task_brief.py`、`verify_run.py`、`evidence_bundle.py`；`qidi_logging.py`、`qidi_io.py`、`profile_data.py`、`clean_data.py`、`eda_stats.py`、`make_figures.py`、`report_builder.py`、`report_quality.py`；经验银行/假设评估/轨迹压缩修正版；`build_skill_package.py`；示例数据构造脚本与 56 个测试。
 - 已在本机验证：56 passed；5 个 demo 由 `examples/run_demos.py` 复现，退出码 0，QA `passed=true`（8 pass / 1 warn / 0 fail；warn 为草稿 `task_completion`），独立核验 7/7，result 默认 partial；合成 messy 清洗 7 步，26→24 行、缺失 2→0，result 同时记录 raw 26×4 / analyzed 24×5。
 - 输出证据包已验证：每个 demo 生成 `source_snapshot.csv`、`code/`（含 analyze.py / cleaning_config.json / manifest.json）、`reproduce.md`、`audit_trail.md`；`result.json.evidence` 可查其哈希，verify 逐值核对原始快照。
 - 任务闭环已验证：带 `task.md` 的契约测试会生成 `task_brief.json`、问题进入 `discover` 与报告草稿；`_complete_report` 后 `results.task_answers.status=final` 且正文引用 `stats.json`；草稿阶段为 draft。
+- 参考材料清点已验证：`discover` 列出 `reference_materials`，`task_brief.json`、provenance 与报告方法页包含材料清单；SKILL 要求分析前读原文；测试用 `data_dictionary.md` 覆盖。
 - 定向对比已验证：`--contrast treatment:control` 的 `difference` 为正且 CI 包含差值；`stats_recompute` 同时复算 contrast 与 BH-FDR；报告自动列出 left − right。
 - 本地对照试点（Concrete/Iris/Wine/两表 Wine JOIN 各两轮）：两轮合计 baseline 189 请求/227 工具调用/62.00 分钟/124 文件，Skill v0.8 204/248/42.81/412；所有条件数值正确，v0.8 每轮 QA 9/9、verify 7/7，JOIN 案例验证了多表 SQL 血缘。Concrete 第一轮 v0.6→v0.7→v0.8 的请求为 59→37→23。单轮波动大、墙钟受并发影响；两轮合计请求/工具 Skill 更多但墙钟更少，效率结论混合，不是官方分数；完整测量与限制见 [`BENCHMARK-2026-12-29.md`](BENCHMARK-2026-12-29.md)。
 - 目前不包含：真实官方案例的 `case.json` / `output_contract` 实测、三组基线实验、任务特定的回归/分类/时间序列模板；旧输出目录复用仍不自动清理（请每次用新 run 目录）。这些在 `docs/KNOWN-ISSUES.md` 中列为 P0/P1。

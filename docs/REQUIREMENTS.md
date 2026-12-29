@@ -66,7 +66,7 @@
 
 - `profile.json` / `profile.md`：数据结构与质量剖析。
 - `source_snapshot.csv`：原始数据快照（解析值，含 1 起 `_source_row`）；原始文件字节与哈希仍以输入文件为准。
-- `task_brief.json` / `.md`：从 `task.md` 机械摘录的问题/要求与 `output_contract` 必填字段；不包含答案，Agent 必须回读完整任务。
+- `task_brief.json` / `.md`：从 `task.md` 机械摘录的问题/要求、`output_contract` 必填字段与 `reference_materials`（数据字典/约束/附录等输入文件）；不包含答案，Agent 必须回读完整任务与材料原文。
 - `cleaned.csv`、`cleaning_log.json`（执行清洗时）：清洗后的数据与每步规则、行数/单元格变化。
 - `stats.json`、`correlation_pearson.csv`、`correlation_spearman.csv`（执行统计时）。
 - `figures/*.png`、`figures.json`、`figures/target_scatter_points.csv`：图、登记信息与散点逐点数据。
@@ -104,4 +104,4 @@
 
 ## 8. 约束与已知限制
 
-详见 `docs/KNOWN-ISSUES.md`。官方首轮（v0.2.0）得分 73/100；v0.3.0 后续提交因平台模型网关 HTTP 400 未出分，v0.8.0 待平台恢复后提交；三组正式对照（白板 Agent、简单 Prompt、同领域 Top SKILL）尚无实测数据，本地单任务试点见 `docs/BENCHMARK-2026-12-29.md`，任何增益只能实测后填写。
+详见 `docs/KNOWN-ISSUES.md`。官方首轮（v0.2.0）得分 73/100；v0.3.0 后续提交与 v0.8.0 attempt 198029 均因平台评测异常未出分；v0.9.0（新增参考材料清点）待平台恢复后提交；三组正式对照（白板 Agent、简单 Prompt、同领域 Top SKILL）尚无实测数据，本地四任务两轮试点见 `docs/BENCHMARK-2026-12-29.md`，任何增益只能实测后填写。
