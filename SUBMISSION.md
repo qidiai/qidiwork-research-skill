@@ -1,7 +1,7 @@
 # SUBMISSION — QidiWork Research Analysis Skill
 
 > 玻尔 AI 产品挑战赛 Skill 共创（共创三群）/ 科研多步骤数据分析方向。
-> **当前状态：v0.3.0 本地验证版；公开 GitHub：<https://github.com/qidiai/qidiwork-research-skill>；三组对照尚未实测。** 任何具体增益数字都将在实验完成后如实填写；本文件当前不填造数字。
+> **当前状态：v0.4.0 本地验证版；公开 GitHub：<https://github.com/qidiai/qidiwork-research-skill>；三组对照尚未实测。** 官方 12 月赛 attempt 185858 总得分 **73/100**（逐项明细未公开）；v0.3.0 后续提交因平台模型网关 HTTP 400 未出分。任何具体增益数字都将在实验完成后如实填写；本文件当前不填造数字。
 
 ## 一、好任务：真实问题是什么
 
@@ -21,7 +21,7 @@
 
 **QidiWork Research Analysis Skill** 是一个 Agent 可调用的 Skill 包（`SKILL.md` + 可运行脚本 + 参考文档），把分析流程固定为：
 
-**输入快照 → 数据结构剖析 → 分析规划（可选假设排序）→ 规则化清洗 → 统计 → 图表 → 证据化报告 → 质量 Rail → result.json**
+**输入快照 → 数据结构剖析 → 分析规划（可选假设排序）→ 规则化清洗 → 统计 → 图表 → 证据化报告 → 质量 Rail → 独立复算核验 → result.json**
 
 关键设计：
 
@@ -29,6 +29,7 @@
 |---|---|
 | 先找输入，后读题 | `discover` 先解析 `/input`、`task.md`、`case.json`、数据候选与 `output_contract` 摘要；不硬编码固定数据集答案 |
 | 证据链 | 输入 SHA-256、清洗日志（每步行数/单元格变化）、统计 JSON、图登记、命令/版本/trace_id 全部落盘 |
+| 独立复算 | `verify` 重读原始输入、重放清洗、复算统计量与 BH-FDR、核对每一条源行审计和每个散点；`assemble --status success` 必须同时通过严格 QA 与独立核验 |
 | 不静默处理 | 默认不清洗；每步清洗显式配置；缺失/异常/零方差/小样本都进入 warnings/exceptions/uncertainty |
 | 报告质量 Rail | 检查必需章节、占位符、图引用存在性、证据文件、数字可追溯性；fail 会阻断 `success` |
 | 复用四项科研扩展 | 分层经验银行（提示）、多维假设评估（辅助排序）、轨迹压缩（多轮分析轨迹）、报告质量检查（已泛化）；修复了审计发现的范围/排序/TTL 问题 |
@@ -37,7 +38,7 @@
 
 ### 当前已验证的事实（本地）
 
-- **自动化测试：54 项全部通过**（`python -m pytest tests -q`，2026-12-18，Python 3.12）。
+- **自动化测试：56 项全部通过**（`python -m pytest tests -q`，2026-12-29，Python 3.12）。
 - **四个公开数据端到端运行 + SQLite 运行完成**：
   - Concrete：1030×9；25 个完全重复行；0 缺失；目标 `compressive_strength`；Pearson 与 `cement` r=0.498、`superplasticizer` r=0.366、`age_days` r=0.329（p_fdr 均 <1e-25）。
   - Iris（UCI bezdekIris 修正版）：150×5；1 个重复行；四个形态学变量在 3 个 species 间经 BH-FDR 后均显著；`petal_length_cm` eta²=0.941、`petal_width_cm` eta²=0.929。
@@ -45,9 +46,11 @@
   - Iris SQLite：与 CSV 输入得到相同的 4 个显著检验结果（同样的数据，不同输入格式）。
 - **清洗演示（合成 messy_demo，不是科研真实数据）**：7 步显式规则把 26 行→24 行、缺失单元格 2→0、删除 2 个重复 sample_id、标记并缩尾 1 个 IQR 异常值；每一步写入 cleaning_log。
 - **QA**：5 次 demo 运行 `qa_report.json` 均 `passed=true`（8 pass / 1 warn / 0 fail；唯一 warn 为 `task_completion`，提示 pipeline 仍是通用 EDA 草稿）；`result.status` 均为 `partial`。
+- **独立核验**：5 次 demo `verification_report.json` 均 7/7 通过（原始输入完整性、哈希链、清洗重放、行审计、统计复算、散点回查）；测试还验证了篡改统计、散点、清洗表或行审计会被 `verify` 判 fail。
 - **收尾门槛（2026-12-18 新增）**：`assemble --status success` 会重跑严格 QA；草稿标记、任务回答为空、数字不可追溯、缺证据或契约必填字段缺失都会降级 `partial` 并返回 2。输入支持 `discover` 自动发现；统计附分组 Shapiro-Wilk 与两组/相关近似 95% CI。
 - **证据链硬校验**：`hash_consistency` 核对 input → cleaning → stats → 当前 `cleaned.csv` 的 SHA-256 与 stats 行列数；重新清洗未重算 stats 会判 fail，不能继续 success；图引用/证据登记限制在 run 目录内。
 - **2026-12-28 可用性补强**：SKILL 的官方环境命令改为 `/skills/weekly-skill/scripts/analyze.py` 绝对路径（工作目录 `/app/work` 可直接执行）；`output_contract` 支持字段列表、`required_fields`、`fields`、`schema.properties` 与普通字段映射；新增 `assemble --extra-result <json>`，并递归保留 Agent 已添加到 `result.json` 的字段。
+- **2026-12-29 v0.4.0 深度补强**：修复 `--sql` 未贯穿 `clean`/`provenance`/`profile` 的血缘断链，SQLite 多表 JOIN 现在从查询结果开始清洗并写入全链路；新增独立 `verify`（7 项检查）与散点图逐点数据回查；`assemble --status success` 自动要求核验通过；`--extra-result` 支持 `$map` 数组改名投影。`python -m pytest tests -q` 为 56 passed，5 个 demo 全部 QA 与核验通过。
 - **审计修正**：原 PR !7492 的假设评分越界（LLM 返回 999 时总分 1506）已修复为 1–10 钳制与维度独立计分；TTL 查询不老化、OTLP 未按时间排序、空轨迹幽灵段、4 点不压缩等已有回归测试。
 
 ### 与已有方案的关系（诚实边界）
@@ -62,7 +65,7 @@
 
 ## 三、好效果：三组对照（**待实测，暂不填数字**）
 
-> 按题面说明，平台会为固定的 3 个案例生成/提供基础 Agent 与加载 Skill Agent 的对照，参赛者不提交白板、隐藏测试或预生成正式答案，也不得编造平台分数。下面三组对照是面向共创交流的补充实验设计，**尚未运行**；平台自动评分也尚未产生，因此本文件不填任何未实测数字。
+> 按题面说明，平台会为固定的 3 个案例生成/提供基础 Agent 与加载 Skill Agent 的对照，参赛者不提交白板、隐藏测试或预生成正式答案，也不得编造平台分数。下面三组对照是面向共创交流的补充实验设计，**尚未运行**。官方 12 月赛首轮 attempt 185858 已产生总分 **73/100**；平台不提供逐项明细或官方固定案例下载，且 v0.3.0 后续提交因模型网关 HTTP 400 未生成评分，因此本文件不填任何未实测数字。
 
 必须在同一模型、同一任务/数据、同一工具权限与预算下，至少 3 次重复，才能填这一节。Token Plan 已于 2026-12-17 收到；官方固定案例与官方 Harness 运行尚未进行，**以下实验尚未执行**：
 
@@ -73,17 +76,17 @@
 | ③ 同领域 Top SKILL | 选公开的科研数据分析 Skill（发布前确定并注明作者/链接/许可） | 同上 |
 | Ours | 加载本 SKILL.md + scripts | 同上 |
 
-**目前可说的“效果”只限工程验证，不是相对增益：** 54 个测试通过、5 个端到端样例 QA 通过、清洗日志可逐步核对。三组增益在实测前将为空白，不用推测/模拟数字代替。
+**目前可说的“效果”只限官方总分与工程验证，不是相对增益：** 官方首轮 73/100；56 个测试通过、5 个端到端样例 QA 通过、独立核验 7/7、清洗日志与散点可逐步核对。三组增益在实测前将为空白，不用推测/模拟数字代替。
 
 ### 对应题面评分维度（自评映射，不是官方得分）
 
 | 维度 | 本作品对应内容 |
 |---|---|
-| 实际效果（40） | `SKILL.md` 固定五段链路；`profile → clean → stats → figures → report → qa → assemble`；输入哈希、清洗日志、统计 JSON、图登记、报告、result 与 QA 均可复算；5 个本地公开数据 demo 全通过（非官方分数） |
-| 使用增益（25） | 用 1 条 `pipeline` 命令减少手工编排；报告草稿由证据生成；三组对照协议已写在本节，**待实测**，不填造数字 |
-| 创新增益（15） | 分层经验提示、假设评估辅助排序、轨迹压缩、报告质量 Rail；修复审计缺陷并保留测试；与上游 PR !7492 的关系见引用与致敬 |
-| 可靠体验（10） | 输入自动发现、空表/缺列/类型错误/未知清洗 op/零方差组/少于 2 组等有明确错误或跳过说明；`partial`/`failed` 状态诚实；严格 QA 与 fresh check；测试 54 项 |
-| 生态贡献（10） | 使用说明、字段契约、最小示例、数据来源与许可、模板、54 个测试、端到端 demo 复现脚本、`build_skill_package.py` 资源/路径校验、公开 GitHub 仓库 |
+| 实际效果（40） | `SKILL.md` 固定链路；`profile → clean → stats → figures → report → qa → verify → assemble`；输入哈希、清洗日志、行审计、统计 JSON、散点数据、报告与 result 可独立复算；SQLite JOIN 血缘已修复；5 个本地公开数据 demo 全通过（非官方分数） |
+| 使用增益（25） | 用 1 条 `pipeline` 命令减少手工编排；报告草稿由证据生成；`assemble` 自动复算和逐点核验，减少人工复核；三组对照协议已写在本节，**待实测**，不填造数字 |
+| 创新增益（15） | 独立清洗重放/统计复算/散点回查；`$map` 契约数组投影；分层经验提示、假设评估辅助排序、轨迹压缩、报告质量 Rail；修复审计缺陷并保留测试 |
+| 可靠体验（10） | 输入自动发现、空表/缺列/类型错误/未知清洗 op/零方差组/少于 2 组等有明确错误或跳过说明；`partial`/`failed` 状态诚实；严格 QA 与独立核验 fresh check；测试 56 项 |
+| 生态贡献（10） | 使用说明、字段契约、最小示例、数据来源与许可、模板、56 个测试、端到端 demo 复现脚本、`build_skill_package.py` 资源/路径校验、公开 GitHub 仓库 |
 | GitHub 公开链接（+5） | <https://github.com/qidiai/qidiwork-research-skill>（需评审无需登录可打开；以 GitHub 公开访问为准） |
 
 ## 四、引用与致敬

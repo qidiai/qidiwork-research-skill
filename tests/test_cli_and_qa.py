@@ -285,12 +285,20 @@ def test_output_contract_required_fields_gate_and_preservation(tmp_path: Path):
 
     # Provide the contract field via --extra-result (not by mutating the envelope).
     extra = tmp_path / "extra.json"
-    write_json(extra, {"answer": "Treatment group mean is higher than control.", "primary_p": "$.stats.group_tests[0].p_value_fdr"})
+    write_json(
+        extra,
+        {
+            "answer": "Treatment group mean is higher than control.",
+            "primary_p": "$.stats.group_tests[0].p_value_fdr",
+            "group_rows": {"$map": "$.stats.group_summary", "columns": {"batch": "group", "count": "n"}},
+        },
+    )
     assert analyze.main(["assemble", "--run-dir", str(run), "--status", "success", "--extra-result", str(extra), *logs]) == 0
     final = read_json(run / "result.json")
     assert final["status"] == "success"
     assert final["answer"] == "Treatment group mean is higher than control."
     assert final["primary_p"] == read_json(run / "stats.json")["group_tests"][0]["p_value_fdr"]
+    assert final["group_rows"] == [{"batch": "control", "count": 24}, {"batch": "treatment", "count": 24}]
     assert read_json(run / "provenance.json")["stages"][-1]["status"] == "success"
 
     # Agent-added task fields survive a later assemble (deep preservation).

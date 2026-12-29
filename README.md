@@ -1,20 +1,20 @@
 # QidiWork Research Analysis Skill
 
-面向科研数据工作的 Agent Skill：把 CSV / TSV / JSON / SQLite 表格，按 **输入快照 → 自动发现输入 → 数据剖析 → 规则清洗 → 统计检验 → 图表 → 证据化报告 → 质量 Rail → 结果封装** 做成可复核、可重跑的分析。
+面向科研数据工作的 Agent Skill：把 CSV / TSV / JSON / SQLite 表格，按 **输入快照 → 自动发现输入 → 数据剖析 → 规则清洗 → 统计检验 → 图表 → 证据化报告 → 质量 Rail → 独立复算 → 结果封装** 做成可复核、可重跑的分析。
 
-**当前状态：v0.3.0（2026-12-28），本地验证版；公开仓库：<https://github.com/qidiai/qidiwork-research-skill>。** 尚未取得官方固定案例的逐项分数；三组基线数字尚未产生。详见 [docs/KNOWN-ISSUES.md](docs/KNOWN-ISSUES.md)。
+**当前状态：v0.4.0（2026-12-29），本地验证版；公开仓库：<https://github.com/qidiai/qidiwork-research-skill>。** 官方 12 月赛 attempt 185858（v0.2.0）总得分 **73/100**；逐项扣分明细未公开。v0.3.0 的后续提交因平台模型网关 HTTP 400 未出分（官方确认非提交格式问题）；v0.4.0 待提交。三组基线数字尚未产生，详见 [docs/KNOWN-ISSUES.md](docs/KNOWN-ISSUES.md)。
 
-## 已验证的事实（2026-12-18，本地 Python 3.12）
+## 已验证的事实（2026-12-29，本地 Python 3.12）
 
-- **54 项测试全部通过**：`python -m pytest tests -q`。
-- 5 个本地演示（Concrete、Iris、Wine、合成 messy 清洗、Iris SQLite）由 `examples/run_demos.py` 复现；均为通用 EDA 草稿，`result.json` 默认 `partial`，不能冒充任务特定答案。
+- **56 项测试全部通过**：`python -m pytest tests -q`。
+- 5 个本地演示（Concrete、Iris、Wine、合成 messy 清洗、Iris SQLite）由 `examples/run_demos.py` 复现；均为通用 EDA 草稿，`result.json` 默认 `partial`，不能冒充任务特定答案。每次运行都独立重放清洗、复算统计、核对行审计与散点图点，7/7 通过。
 - 公开 UCI 数据与 SQLite 端到端运行通过：Concrete 1030×9、Iris 150×5、Wine 178×14；合成 messy 清洗 26→24 行、缺失 2→0、去重 2 行、异常 1 个标记并缩尾。
-- 本地验证包含输入自动发现、任务回答门槛、严格最终 QA、raw/analyzed 样本量区分、分组 Shapiro-Wilk 与 95% CI、SQLite 只读 SQL 防护。
+- 本地验证包含输入自动发现、任务回答门槛、严格最终 QA、raw/analyzed 样本量区分、分组 Shapiro-Wilk 与 95% CI、SQLite 只读 SQL 防护、多表 JOIN 血缘、独立复算与篡改检测。
 - 线上匿名 GitHub API 已确认仓库 `private=false`，根目录含 `SKILL.md`、`LICENSE`（Apache-2.0）。
 
 > 以上是**工程验证与公开数据示例**，不是平台自动评分，也不是相对白板 Agent / 简单 Prompt / Top SKILL 的增益。三组对照尚未实测。
 
-> 说明：提交包 `dist/qidiwork-research-analysis-skill/` 只含文本 Skill 文件，不含 `examples/`、`tests/`、构建脚本与 `requirements-dev.txt`。下文的测试/演示/重建命令请在公开 GitHub 仓库执行；在文本包里只需使用 `discover`、`pipeline`、`qa`、`assemble`。
+> 说明：提交包 `dist/qidiwork-research-analysis-skill/` 只含文本 Skill 文件，不含 `examples/`、`tests/`、构建脚本与 `requirements-dev.txt`。下文的测试/演示/重建命令请在公开 GitHub 仓库执行；在文本包里使用 `discover`、`pipeline`、`qa`、`verify`、`assemble`。
 
 ## 快速开始（本地仓库）
 
@@ -75,7 +75,7 @@ python scripts/analyze.py pipeline \
   --target species
 ```
 
-产出：`profile.json/md`、`cleaned.csv`、`cleaning_log.json`、`row_audit.csv`（源数据行 → 分析行、保留/移除原因）、`stats.json`、`correlation_*.csv`、`figures/*.png + figures.json`、`report.md`、`qa_report.json`、`provenance.json`、`result.json`。
+产出：`profile.json/md`、`cleaned.csv`、`cleaning_log.json`、`row_audit.csv`（源数据行 → 分析行、保留/移除原因）、`stats.json`、`correlation_*.csv`、`figures/*.png + figures.json + figures/target_scatter_points.csv`、`report.md`、`qa_report.json`、`verification_report.json/md`、`provenance.json`、`result.json`。
 
 ### 3. 按 `task.md` 完成任务并收尾
 
@@ -85,15 +85,17 @@ python scripts/analyze.py pipeline \
 4. 最终检查并封装：
 
 ```bash
+python scripts/analyze.py verify --run-dir <run_dir>
 python scripts/analyze.py qa --run-dir <run_dir> --strict
 python scripts/analyze.py assemble --run-dir <run_dir> --status success
 ```
 
 **成功门槛（硬约束）：**
-- `assemble --status success` 会按当前 `report.md` 重新跑 **严格 QA**，不信任旧 `qa_report.json`；
+- `assemble --status success` 会按当前 `report.md` 重新跑 **严格 QA**，并重新运行独立核验，不信任旧 `qa_report.json` / `verification_report.json`；
 - 任何 warning 或 fail（包括任务回答草稿、数字无法追溯、缺证据、图引用问题）都会把状态降级为 `partial`，命令退出码为 `2`；
 - `qa_report.json` 缺失、报告在 QA 后被改动，都会在 `assemble` 时被重新检查；
 - QA 还会核对 `input → cleaning → stats → cleaned.csv` 的哈希链与 stats 行列数；重新 `clean` 后没有重算 `stats` 时会直接判 fail，不能继续 `success`；
+- 独立核验会重读原始输入、重放清洗、复算统计量和 BH-FDR、核对 `row_audit.csv` 和每个散点；任何一项被篡改或陈旧，`assemble` 都会降级为 `partial` 并返回 2；
 - `pipeline` 默认只产出 `partial` 草稿；`pipeline --status success` 若严格 QA 不通过同样会降级并非零退出。
 
 ### 4. 输出契约
@@ -104,7 +106,7 @@ python scripts/analyze.py assemble --run-dir <run_dir> --status success
 python scripts/analyze.py assemble --run-dir <run_dir> --status success --extra-result result_extra.json
 ```
 
-`result_extra.json` 的值可写 `$.stats.group_tests[0].p_value_fdr` 这样的引用，自动解析 `stats`/`profile`/`cleaning`/`result`/`provenance`，避免手抄数字。也可以先 assemble 再手动补 `result.json`；再次 assemble 会递归保留已有结果中 Agent 添加的字段（冲突时内置计算值优先；`status`/`qa`/`evidence`/`trace_id` 不允许被覆盖）。契约必填顶层字段仍缺失时，`success` 会降级为 `partial` 并返回非零退出码。真实平台的 `output_contract` 仍以实际 `case.json` 为准。
+`result_extra.json` 的值可写 `$.stats.group_tests[0].p_value_fdr` 这样的引用，自动解析 `stats`/`profile`/`cleaning`/`result`/`provenance`，避免手抄数字；数组可写 `{"$map":"$.stats.group_summary","columns":{"batch":"group","count":"n"}}` 做改名投影。也可以先 assemble 再手动补 `result.json`；再次 assemble 会递归保留已有结果中 Agent 添加的字段（冲突时内置计算值优先；`status`/`qa`/`verification`/`evidence`/`trace_id` 不允许被覆盖）。契约必填顶层字段仍缺失时，`success` 会降级为 `partial` 并返回非零退出码。真实平台的 `output_contract` 仍以实际 `case.json` 为准。
 
 ## 统计与 QA 能保证什么
 
@@ -112,6 +114,7 @@ python scripts/analyze.py assemble --run-dir <run_dir> --status success --extra-
 - 95% 置信区间：两组均值差用 Welch 自由度与 t 临界值；目标变量 Pearson r 用 Fisher z 近似（n>3 且 |r|<1）；均未做多重比较校正。
 - BH-FDR：用于分组检验与目标相关；统计显著不等于重要或因果。
 - QA 是结构/证据/数字追溯门禁，不证明科学正确或研究设计合理；`numeric_traceability` 是数值出现检查，不能替代逐项复算。
+- `verify` 是独立一致性核验：原始输入 → 清洗重放 → 行审计 → 统计复算 → 散点回查；它能发现数据/统计/图表被改动，但仍不能判断研究设计、因果推断或业务口径是否正确。
 
 ## 打包
 

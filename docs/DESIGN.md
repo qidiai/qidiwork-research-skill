@@ -97,7 +97,7 @@ qidiwork_research_skill/
 
 ### 4.5 图
 
-`matplotlib` Agg 后端；文件名由列名 slug 化，避免中文缺字体时乱码；图题/轴标签使用英文/原始列名。每个图登记 `id,type,path,title,x,y,group,n,created_at,source_sha256,note`。图片仅用于报告展示，不参与数值计算。
+`matplotlib` Agg 后端；文件名由列名 slug 化，避免中文缺字体时乱码；图题/轴标签使用英文/原始列名。每个图登记 `id,type,path,title,x,y,group,n,created_at,source_sha256,note`。目标散点图额外把每个画出的点写入 `figures/target_scatter_points.csv`（`panel,feature,target,analysis_row,group,x,y`），使每个点能回查到 cleaned.csv 的具体行；图片本身不参与数值计算。
 
 ### 4.6 report_quality.py
 
@@ -115,9 +115,22 @@ qidiwork_research_skill/
 - `status`：若报告或 result 为 partial/failed，必须显式说明异常/不确定性。
 - 总体 `passed` 仅在无 fail 时为 true；`--strict` 会把 warning 就地改为 fail，并同步写入 `failed` 列表与计数。`assemble --status success` 自动以严格模式复核。
 
-### 4.7 result.json
+### 4.7 verify_run.py（独立复算）
 
-最小信封：`schema_version`, `case_id`, `generated_at`, `status`, `source`, `summary`, `results`, `evidence`, `uncertainty`, `exceptions`, `change_records`, `qa`, `extensions`。`summary.n_rows/n_columns` 是分析样本，`raw_n_rows/raw_n_columns` 是原始表；`report` 使用实际报告文件名。`assemble --status success` 重新严格 QA；草稿、warning/fail 或 output_contract 必填顶层字段缺失会把状态降级 `partial` 并返回 2。`result.json` 中已有的契约必填顶层字段在重新 assemble 时保留；最终写到 `/app/output/result.json`。
+`verify_run.py` 只读核验，写 `verification_report.json` 与 `verification_report.md`，共 7 项：
+
+- `required_artifacts` / `input_integrity`：核心产物存在；重读原始文件（含 `table`/`sql`），核对文件哈希、行列数、列名与 SQL 记录。
+- `hash_chain`：input → cleaning → stats → 当前 cleaned.csv 的 SHA-256 一致性。
+- `clean_replay`：从原始数据与 `cleaning_log.config` 重放 `clean_dataframe`，与 cleaned.csv 逐列比较；SQLite 的 `--sql` 在这里也重新执行。
+- `row_audit`：源行 1..N 全覆盖、保留/移除互斥、analysis_row 连续且与重放后的索引映射一致、移除原因对应具体 step/op。
+- `stats_recompute`：独立重算数值摘要、分组摘要、Welch/ANOVA 统计量与效应量、均值差 95% CI、Pearson/Spearman、目标相关和 BH-FDR；容差 `rtol=1e-7, atol=1e-9`。
+- `figure_points`：每个图文件存在、source_sha256 匹配 cleaned.csv；散点图的每个点从 analysis_row 回查 cleaned.csv 的 feature/group 值，数量、源行、x/y、group 全部一致。
+
+该模块不信任已有 QA/结果缓存，也不判断研究设计；`assemble --status success` 必须在严格 QA 之后重新运行它且全部通过。任一检查失败，`assemble` 降级 `partial` 并返回 2。
+
+### 4.8 result.json
+
+最小信封：`schema_version`, `case_id`, `generated_at`, `status`, `source`, `summary`, `results`, `evidence`, `uncertainty`, `exceptions`, `change_records`, `qa`, `verification`, `extensions`。`summary.n_rows/n_columns` 是分析样本，`raw_n_rows/raw_n_columns` 是原始表；`report` 使用实际报告文件名。`assemble --status success` 重新严格 QA 并运行独立核验；草稿、warning/fail、核验失败或 output_contract 必填顶层字段缺失会把状态降级 `partial` 并返回 2。`result.json` 中已有的契约必填顶层字段在重新 assemble 时保留；最终写到 `/app/output/result.json`。
 
 ## 5. 四个科研扩展的移植与修正
 
@@ -139,6 +152,8 @@ qidiwork_research_skill/
 | 使用 pandas/scipy/matplotlib | 完全 stdlib | 科研数据分析的常见依赖齐备；自写统计/绘图易错。脚本启动时检查依赖并给出明确错误；目标环境 scientific-python 提供这些库 |
 | 生成通用 EDA 报告草稿 | 让 Agent 从零写全部报告 | 降低重复劳动、保证数字与证据一致；仍要求 Agent 按 task.md 补任务特定解释 |
 | 通用 QA 以 warning 记录线索，最终 success 强制 strict | 只做软告警 | 数字追溯有格式/舍入噪声，草稿阶段不能一刀切 fail；但最终交付必须把 warning 清零，避免草稿或错误数字被当成成功 |
+| 清洗参数与 SQL 查询必须在每一步可重放 | 只在 profile 里展示 SQL | `--sql` 若不贯穿 clean/provenance，多表 JOIN 会退回原始表；v0.4.0 将 SQL 写入 profile/cleaning/provenance，并由 clean_replay 重新执行验证 |
+| success 必须同时通过严格 QA 和独立复算 | 只靠 QA 的哈希与结构检查 | 哈希只能证明文件未变，不能证明 stats 数字算对或图点来自源行；verify 重新计算并逐点回查，不通过则降级 partial |
 | 输入自动发现优先于追问路径 | 固定 --input/--id/--out | 评测反馈里多次出现首轮停步追问；显式参数仍优先，候选有歧义时明确报错而非猜测 |
 | 不把假设评分器作为自动决策器 | 完全自动选择分析 | 关键词启发式不可靠；仅提供候选评估与排序记录，最终由 Agent/人判断 |
 | 不将原始数据强行归一化/清洗 | 全自动清洗 | 数据语义需看任务与数据字典；默认无清洗，所有 op 写入配置和日志 |
@@ -162,15 +177,16 @@ qidiwork_research_skill/
 ## 9. 测试策略
 
 - 单测：类型检测、profile 字段、清洗各 op/coerce_numeric 数值 dtype/日志计数、t/ANOVA、Shapiro-Wilk、CI、边界、图文件、QA 各检查项与严格计数、输出契约保留、输入发现、经验银行 TTL/升级、假设评分边界、轨迹压缩排序、打包路径卫生。
-- 端到端：三个 UCI 数据集 CSV 与 SQLite 路径；自动发现 + 完整 pipeline；草稿→填任务回答→strict QA→assemble success；旧 QA/修改后报告/重新 clean 未重算 stats/缺契约字段/越界图路径的阻断。
+- 端到端：三个 UCI 数据集 CSV 与 SQLite 路径；自动发现 + 完整 pipeline；草稿→填任务回答→strict QA→独立核验→assemble success；旧 QA/修改后报告/重新 clean 未重算 stats/缺契约字段/越界图路径的阻断。
+- 独立核验：7 项检查全部通过；篡改统计、散点 x 值、cleaned.csv、row_audit.csv 时 verify 返回 2 并定位对应检查；SQLite 多表 LEFT JOIN 查询贯穿 profile→clean→provenance→verify。
 - 无网络：测试数据先由 `examples/build_demo_data.py` 构建并提交到 examples/data（CSV/SQLite 文件由仓库保存，不随 Skill 包提交）。
 - 基线：先手动设计三组对照，未实测前不得在 SUBMISSION 填写具体提升数字。
 
-## 10. 当前实现状态（2026-12-28，v0.3.0）
+## 10. 当前实现状态（2026-12-29，v0.4.0）
 
-- 已实现：`discover/profile/clean/stats/figures/report/qa/assemble/pipeline/hypotheses/compress-trace`；`input_discovery.py`；`qidi_logging.py`、`qidi_io.py`、`profile_data.py`、`clean_data.py`、`eda_stats.py`、`make_figures.py`、`report_builder.py`、`report_quality.py`；经验银行/假设评估/轨迹压缩修正版；`build_skill_package.py`；示例数据构造脚本与 54 个测试。
-- 已在本机验证：54 passed；5 个 demo 由 `examples/run_demos.py` 复现，退出码 0，QA `passed=true`（8 pass / 1 warn / 0 fail；warn 为草稿 `task_completion`），result 默认 partial；合成 messy 清洗 7 步，26→24 行、缺失 2→0，result 同时记录 raw 26×4 / analyzed 24×5。
+- 已实现：`discover/profile/clean/stats/figures/report/qa/verify/assemble/pipeline/hypotheses/compress-trace`；`input_discovery.py`、`verify_run.py`；`qidi_logging.py`、`qidi_io.py`、`profile_data.py`、`clean_data.py`、`eda_stats.py`、`make_figures.py`、`report_builder.py`、`report_quality.py`；经验银行/假设评估/轨迹压缩修正版；`build_skill_package.py`；示例数据构造脚本与 56 个测试。
+- 已在本机验证：56 passed；5 个 demo 由 `examples/run_demos.py` 复现，退出码 0，QA `passed=true`（8 pass / 1 warn / 0 fail；warn 为草稿 `task_completion`），独立核验 7/7，result 默认 partial；合成 messy 清洗 7 步，26→24 行、缺失 2→0，result 同时记录 raw 26×4 / analyzed 24×5。
 - 目前不包含：真实官方案例的 `case.json` / `output_contract` 实测、三组基线实验、任务特定的回归/分类/时间序列模板；旧输出目录复用仍不自动清理（请每次用新 run 目录）。这些在 `docs/KNOWN-ISSUES.md` 中列为 P0/P1。
-- `result.json` 的 `status` 策略：pipeline 默认 `partial`；`assemble --status success` 会重跑严格 QA，任何 warning/fail、草稿标记或契约必填字段缺失都会降级 `partial` 并返回 2。`report.md` 初始标注“自动 EDA 草稿”，不冒充任务特定答案。
+- `result.json` 的 `status` 策略：pipeline 默认 `partial`；`assemble --status success` 会重跑严格 QA 与独立核验，任何 warning/fail、核验失败、草稿标记或契约必填字段缺失都会降级 `partial` 并返回 2。`report.md` 初始标注“自动 EDA 草稿”，不冒充任务特定答案。
 - `numeric_traceability` 在普通 QA 中是 warning，在最终严格 QA 中阻断；补充分析的脚本/结果需登记进证据或在报告中引用。
 - 提交包：`dist/qidiwork-research-analysis-skill/` 由 `build_skill_package.py` 生成（精确文件数/字节见 `dist/skill_manifest.json`）；构建校验必需文件、UTF-8、本机盘符路径、Windows 专用启动器、GitHub URL 与 50 文件/500KB/2MB 上限。

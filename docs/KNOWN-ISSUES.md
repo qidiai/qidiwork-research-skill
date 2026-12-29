@@ -1,10 +1,11 @@
 # KNOWN ISSUES / 已知问题与待办
 
-> 按优先级排列。这里只记录真实存在的限制，不把未验证的东西写成能力。最近更新：2026-12-28（v0.3.0）。
+> 按优先级排列。这里只记录真实存在的限制，不把未验证的东西写成能力。最近更新：2026-12-29（v0.4.0）。
 
 ## P0 — 影响正式提交/结论
 
-- **尚未在玻尔官方 DeepSeek Harness / 官方固定案例上实测**：当前全部验证都在本地 Python 3.12 + UCI 本地副本上完成。官方 `case.json` 的真实 schema、`output_contract` 的嵌套结构、`/input` 真实布局和 `/app/output` 约定尚未拿到；`discover` 只解析常见字段/路径，`assemble` 只对解析出的**顶层必填字段**做门禁检查，不能替代真实契约验证。拿到真实 `case.json` 后需先跑一遍 `discover` + 下载/安装包测试。
+- **官方固定案例与逐项评分不可见**：12 月赛 attempt 185858（v0.2.0）官方总分 **73/100**，逐项扣分明细未公开；v0.3.0 的 197804/197856/197906 在官方评测时触发模型网关 HTTP 400（evaluation_error，未出分；官方确认非提交格式问题，后续处理中）。v0.4.0 尚未提交。官方 `case.json` 的真实 schema、`output_contract` 的嵌套结构、`/input` 真实布局和 `/app/output` 约定尚未拿到；`discover` 只解析常见字段/路径，`assemble` 只对解析出的**顶层必填字段**做门禁检查，不能替代真实契约验证。
+- **更新后尚未取得官方新分数**：v0.4.0 的本地验证（56 tests、5 个 demo、独立核验 7/7）不能替代官方固定案例分数；模型网关恢复后需提交并复核。
 - **三组对照尚未跑**：白板 Agent、简单 Prompt、GitHub 同领域 Top SKILL 都未实测；SUBMISSION 不填任何相对增益数字。Token Plan 已于 2026-12-17 收到；仍需在官方环境做公平对照。
 - **任务特定答案仍未自动完成**：`pipeline` 只产出通用 EDA 草稿（`partial`），`report.md` 自带「任务回答草稿」。必须由 Agent 按 `task.md` 补任务特定分析/结论、删草稿标记并通过严格 QA，才可能成为 `success`；这不是一键自动科研分析器。若真实题需要回归、分类、时间序列、因果识别或专业领域校验，必须另写补充脚本并登记证据。
 
@@ -12,7 +13,7 @@
 
 - **统计前提只做描述性检查**：分组 Shapiro-Wilk（3≤n≤5000）与 Levene 只是提示；小样本检验功效低，p≥0.05 不能证明正态/方差齐。ANOVA 未做正式残差诊断；不自动做事后两两比较，不校正 95% CI 的多重性；回归/混合模型/时间序列不自动完成。`stats.json` 的检验是探索性的。
 - **数值追溯是出现检查，不是语义核对**：`numeric_traceability` 只检查报告数字是否出现在任意证据数值中（含容差/百分数换算），不绑定变量和指标；同一数值出现在别的变量上仍可能通过；且 ≤12 的小整数被视作结构性数字豁免，错误的小样本量可能漏检。严格 QA 会阻断未匹配项，但关键结论仍需逐项复算和领域复核。
-- **输入发现是启发式**：常见扩展名（CSV/TSV/JSON/JSONL/SQLite/Excel）；`.json` 仅当顶层是记录数组/列字典才当数据；`case.json` 只从输入类键名和常见路径引用提取。非示例 schema、压缩包、PDF、数据库多表 JOIN、超大数据仍可能无法自动处理；多候选无引用会明确报错（此时才需要 Agent 选文件）。
+- **输入发现是启发式**：常见扩展名（CSV/TSV/JSON/JSONL/SQLite/Excel）；`.json` 仅当顶层是记录数组/列字典才当数据；`case.json` 只从输入类键名和常见路径引用提取。多表数据库需显式 `--sql`（或单表 `--table`）；压缩包、PDF、超大表或非标准 schema 仍可能无法自动处理；多候选无引用会明确报错（此时才需要 Agent 选文件）。
 - **`--alpha` 越界会报错，不自动修正**；显式传入的 target/group 不做语义校验，错误列名由 `stats` 报错。未传 target/group 时会用 profile 候选提示（含 `candidate_groups`），必须对照 `task.md` 核实。
 - **复用旧 `--out` 不自动清理历史残留**：重跑不同 target/group 时旧图片/旧报告可能留在目录；当前要求每次用新 run 目录（或 clean output dir），最终 `/app/output` 提交前人工清理。未实现原子事务回滚。
 - **Token 仍是大头**：`stats.json` 保存 Pearson/Spearman 矩阵（Wine 约 49 KB），一次运行含图约 0.8 MB；SKILL.md 已压缩并明确“只读 report.md/profile.md、按需查 JSON、不要整份 dump”，但模型若不遵守仍会耗 Token。无强制上下文截断。
@@ -20,6 +21,8 @@
 - **环境依赖较重**：运行依赖 numpy/pandas/scipy/matplotlib；干净环境首次安装可能耗时。缺少依赖会报错并写日志，不静默降级。没有离线 wheel 包。
 - **报告文件自定义名**：`report`/`qa`/`assemble` 按 provenance 的 `report_name` 工作；若手动移动/改名报告而不更新 provenance，`qa`/`assemble` 会找不到或仍按旧名检查。
 - **QA 不能证明科学正确**：结构、章节、引用、数字出现与输出契约字段是形式门禁；`content_substance` 只检查最少有效字符数。空话、错误统计选择、因果误写和领域错误仍需人工复核。
+- **verify 只做一致性核验**：`verify` 能发现清洗、统计、行映射、散点和哈希链不一致，但不能判断统计方法选择、研究设计、因果解释或业务口径是否正确；散点图有逐点数据审计，直方图/箱线图/热图目前只做文件与来源哈希检查。手写的补充图表或额外分析不在自动 verify 范围内。
+- **对照增益证据仍缺**：白板 Agent / 简单 Prompt / Top SKILL 三组对照尚未运行；`verify` 和 56 个测试提升的是可复核性与可靠性，不等于已证明相对基础 Agent 的质量/效率提升。
 
 ## 已规避（2026-12-18 审计后修复）
 
@@ -32,6 +35,13 @@
 - SQLite `--sql` 可 `ATTACH` 写文件 → `PRAGMA query_only=ON` + SELECT/WITH 前置校验。
 - 重新 `clean` 后不重算 `stats` 仍可 success；图引用可逃出 run 目录 → `hash_consistency` 改为 fail 并核对 stats→cleaned 哈希/形状；图引用与 artifact 登记限制在 run 目录内。
 
+## 已规避（2026-12-29，v0.4.0）
+
+- **`--sql` 血缘断链**：此前 `_input_from_meta` 不保存 SQL，`do_clean`/`clean_file` 又不接收 SQL；多表 JOIN 会失败或退化为清洗原始表。现已把 SQL 写入 profile/cleaning/provenance，`clean` 读取查询结果，`verify` 重放同一查询并逐列比较 cleaned.csv。测试覆盖多表 LEFT JOIN 与空匹配行。
+- **只有哈希/结构，没有独立复算**：新增 `verify_run.py`（7 项检查），重算摘要/检验/相关/FDR 与行审计，逐点回查散点；`assemble --status success` 自动重跑，任一失败降级 partial。
+- **契约数组与值引用能力不足**：`--extra-result` 新增 `$map` 投影；`verification` 加入受保护字段；`$ref` 支持嵌套路径；测试覆盖。
+- **报告与成功门槛未披露核验**：报告复现证据增加核验说明与散点数据；result 增加 `verification` 和 `verification_report` evidence；严格成功要求严格 QA + verify 同时通过。
+
 ## 许可/来源
 
 - 四个扩展移植自 `openJiuwen/jiuwenswarm` PR !7492（Apache-2.0，原文件版权华为 2026）；来源注释/版权保留在文件头与 `THIRD_PARTY_NOTICES.md`。根目录 `LICENSE` 为 Apache-2.0。
@@ -40,8 +50,8 @@
 
 ## 待办（优先级）
 
-1. **P0**：拿到真实 `case.json` 与官方固定案例后，验证 `discover` 解析、`output_contract` 顶层与嵌套必填字段、`/app/output` 路径，并在官方 Harness 跑通。
+1. **P0**：等待官方处理模型网关 HTTP 400，并在官方固定案例上跑通 v0.4.0，复核 `discover` 解析、`output_contract` 顶层与嵌套必填字段、`/app/output` 路径与新分数。
 2. **P0**：设计并跑三组基线（白板/简单 Prompt/Top SKILL）；把真实数字填入 SUBMISSION 与 README，未测不得写增益。
 3. **P0**：在干净环境按 `README.md` 安装 `requirements-dev.txt`，用未登录浏览器复验 GitHub；修完文档后重新 `build_skill_package.py` 并核对 manifest。
-4. **P1**：补任务特定分析模板（回归/分类/时间序列）、更语义化的数字/样本量核对、输出目录新鲜度/清理、可选依赖降级。
+4. **P1**：补任务特定分析模板（回归/分类/时间序列）、更语义化的数字/样本量核对、输出目录新鲜度/清理、可选依赖降级；后续可把直方图/箱线图也纳入逐点/分箱回查。
 5. **P1**：针对真实评测题做首轮自然提问 dry run（不给显式 --input/--id/--out），检查是否停步追问、Token 与耗时。

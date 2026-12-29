@@ -71,6 +71,7 @@
 - `cells_changed` 表示该步直接改动的单元格数（去重/删行另由 `rows_changed`/`detail.removed` 描述；`coerce_numeric` 对非数值 dtype 统计所有被转换的非空单元格，包含无法解析而变缺失的个例）。
 - 默认零步骤也写 log，`cleaned.csv` 是输入副本（BOM 可能不同，内容等价；哈希以 `cleaning_log.output_sha256` 为准）。
 - `row_audit.csv`：每个输入数据行一行，列为 `source_row`（原始读入表的数据行号，1 起，不等于物理文件行号）、`outcome`（kept/removed）、`analysis_row`（保留行在 cleaned.csv 的 1 起行号；移除为空）、`reason`（`kept after cleaning` 或 `step N: op`）。`cleaning_log.steps[].removed_source_rows` 给出每步移除的原始行号；各清洗 op 保留原始索引，不再 reset index。
+- 使用 SQLite `--sql` 时，`cleaning_log.sql` 记录实际查询文本；`clean` 清洗查询结果而非原始表；`table` 为空。`verify` 会重放该 SQL 与清洗配置并比对 cleaned.csv。
 - 失败步骤直接抛 `CleaningError`，不会写“成功”的日志。未知 op、缺列、无效参数必须修正后重跑。
 
 ## 4. stats.json
@@ -113,13 +114,15 @@
 
 ```json
 {"schema_version": "1.0", "generated_at": "...", "dataset_id": "...",
- "figures": [{"id": "fig_distributions", "type": "histograms", "path": "figures/distributions.png", "title": "...", "numeric_columns": [], "source_sha256": "..."}],
+ "figures": [{"id": "fig_distributions", "type": "histograms", "path": "figures/distributions.png", "title": "...", "numeric_columns": [], "source_sha256": "..."},
+             {"id": "fig_target_scatter", "type": "scatter_target", "path": "figures/target_scatter.png", "target": "value", "group": "group", "features": ["score"], "source_sha256": "...", "point_data": "figures/target_scatter_points.csv", "point_count": 40}],
  "warnings": [], "note": "Figures are descriptive only; ..."}
 ```
 
 - 标准 id：`fig_distributions`, `fig_boxplots_by_group`, `fig_correlation_heatmap`, `fig_target_scatter`。
 - 若列>12，仅前 12 个绘图；>20 个相关列热图仅用前 20。报告参考文献有警告。
 - 无 matplotlib 会报错并记录；若没有数值列则空图登记并写 warnings。
+- 目标散点图的 `target_scatter_points.csv` 列为 `panel,feature,target,analysis_row,group,x,y`；`analysis_row` 与该散点在 cleaned.csv 的 1 起行号一致，可经 `row_audit.csv` 回查 `source_row`。`verify` 逐点核对该 CSV，并校验 registry 的 `point_count`、图文件存在与 `source_sha256`。
 
 ## 6. qa_report.json
 
@@ -134,7 +137,18 @@
 
 检查项：`required_sections`, `placeholders`, `content_substance`, `task_completion`, `figure_references`, `evidence_files`, `hash_consistency`, `status_disclosure`, `numeric_traceability`, `stats_available`。缺失章节/占位符/摘要结果过短/缺失必需文件/缺失图片/证据哈希链不一致→fail；任务回答仍为草稿→warn；数字追溯/未登记图片→warn。`--strict` 会把 warn 直接改成 fail，并同步写入 `failed` 与计数。`hash_consistency` 核对 input → profile/cleaning → stats → 当前 cleaned.csv 的 SHA-256 与 stats shape；重新清洗后不重算 stats 会失败。`numeric_traceability` 将报告数字与 profile/stats/cleaning_log/figures/provenance 中的数值比较；不匹配可能来自派生数字、舍入或说明性阈值，需人工复核。
 
-`output_contract` 可为字段名列表、`required_fields`、`fields`（字符串或对象）、`schema.properties`/`properties`、普通字段→说明对象；`discover` 归一化 `required_fields`，`assemble` 对顶层必填字段做门禁。额外字段可经 `assemble --extra-result fields.json` 深度合并；再次 `assemble` 会递归保留之前 `result.json` 中 Agent 添加的字段（内置计算键及 `status`/`qa`/`evidence`/`trace_id` 不允许被覆盖）。
+`output_contract` 可为字段名列表、`required_fields`、`fields`（字符串或对象）、`schema.properties`/`properties`、普通字段→说明对象；`discover` 归一化 `required_fields`，`assemble` 对顶层必填字段做门禁。额外字段可经 `assemble --extra-result fields.json` 深度合并；`$.stats...` 引用自动解析；数组可用 `{"$map":"$.stats.group_summary","columns":{"batch":"group","count":"n"}}` 改名投影。再次 `assemble` 会递归保留之前 `result.json` 中 Agent 添加的字段（内置计算键及 `status`/`qa`/`verification`/`evidence`/`trace_id` 不允许被覆盖）。
+
+## 6.1 verification_report.json
+
+```json
+{"schema_version": "1.0", "generated_at": "...", "run_dir": "...", "passed": true,
+ "summary": {"pass": 7, "fail": 0},
+ "checks": [{"id": "stats_recompute", "status": "pass|fail", "detail": "...", "evidence": {}}],
+ "failed": [], "note": "Consistency verification only; ..."}
+```
+
+7 项检查：`required_artifacts`, `input_integrity`, `hash_chain`, `clean_replay`, `row_audit`, `stats_recompute`, `figure_points`。`stats_recompute` 独立覆盖数值/分组摘要、Welch/ANOVA、效应量、均值差 CI、Pearson/Spearman、目标相关与 BH-FDR；`figure_points` 逐点回查目标散点。`verification_report.md` 是同一结果的可读版本。`assemble --status success` 自动重跑该核验，与严格 QA 同时通过才可 `success`。
 
 ## 7. result.json（本 Skill 信封）
 
@@ -143,11 +157,12 @@
   "schema_version": "1.0", "case_id": "...", "generated_at": "...",
   "status": "success|partial|failed",
   "source": {"input": {"path": "...", "sha256": "...", "format": "...", "table": null, "n_rows": 0, "n_columns": 0}, "citation": "..."},
-  "summary": {"n_rows": 0, "n_columns": 0, "raw_n_rows": 0, "raw_n_columns": 0, "language": "zh", "report": "report.md", "qa_passed": true, "note": "..."},
+  "summary": {"n_rows": 0, "n_columns": 0, "raw_n_rows": 0, "raw_n_columns": 0, "language": "zh", "report": "report.md", "qa_passed": true, "verification_passed": true, "note": "..."},
   "results": {"analysis_type": "exploratory_data_analysis", "parameters": {"target": null, "group": null, "alpha": 0.05}, "headline": {...}, "statistics_ref": "stats.json", "report_ref": "report.md"},
-  "evidence": {"artifacts": {"profile.json": {"path": "profile.json", "role": "...", "sha256": "...", "bytes": 0}}, "provenance": "provenance.json", "cleaning_log": "cleaning_log.json", "report": "report.md", "qa_report": "qa_report.json"},
+  "evidence": {"artifacts": {"profile.json": {"path": "profile.json", "role": "...", "sha256": "...", "bytes": 0}, "verification_report.json": {"path": "verification_report.json", "role": "independent verification checks", "sha256": "...", "bytes": 0}}, "provenance": "provenance.json", "cleaning_log": "cleaning_log.json", "report": "report.md", "qa_report": "qa_report.json", "verification_report": "verification_report.json"},
   "uncertainty": {"level": "exploratory", "assumptions": [], "warnings": [], "note": "..."},
   "exceptions": [], "change_records": [], "qa": {"passed": true, "summary": {}, "warnings": [], "failed": []},
+  "verification": {"passed": true, "summary": {"pass": 7, "fail": 0}, "failed": [], "report": "verification_report.json"},
   "extensions": {"experience_hints": [], "hypothesis_evaluator": "not_run_by_pipeline", "trajectory_compressor": "not_run_by_pipeline"},
   "trace_id": "..."
 }
@@ -156,7 +171,7 @@
 - `headline` 从数据自动提取：缺失单元格、重复行、清洗步数/删除行数、检验数量、FDR 显著项、Top 相关、目标/分组。它是摘要索引，不代替 `stats.json` 的完整结果。
 - `result.json` 不包含自己的哈希；`evidence.artifacts` 里不含 `result.json`。其他文件的哈希在 assemble 时计算。
 - `summary.n_rows/n_columns` 为清洗后的分析样本形状；`raw_n_rows/raw_n_columns` 为原始输入形状。两者不可混用。
-- `status` 与 `qa`：`assemble --status success` 会重跑严格 QA（`strict=true`）；报告改动、缺失 QA 都会重新检查。任何 warning/fail、缺失任务回答、报告仍含草稿标记或 output_contract 必填顶层字段缺失，都会降级 `partial` 并使 `assemble` 退出 2。
+- `status` 与 `qa`：`assemble --status success` 会重跑严格 QA（`strict=true`）并重新运行独立核验；报告、统计、清洗、图点或行审计改动，缺失 QA/核验，任何 warning/fail、缺失任务回答、报告仍含草稿标记或 output_contract 必填顶层字段缺失，都会降级 `partial` 并使 `assemble` 退出 2。
 - 与玻尔 `output_contract` 合并时保留上述键，同时补齐契约要求；已存在于旧 `result.json` 的契约必填顶层字段会在重新 assemble 时保留。最终写到 `/app/output/result.json` 或题面指定位置。
 
 ## 8. provenance.json
@@ -167,10 +182,10 @@
  "commands": [{"command": "...", "at": "...", "trace_id": "..."}],
  "stages": [{"stage": "profile", "at": "...", "trace_id": "..."}],
  "versions": {"python": "3.12", "platform": "...", "numpy": "...", "pandas": "...", "scipy": "...", "matplotlib": "..."},
- "input": {"path": "...", "sha256": "...", "format": "...", "table": null, "n_rows": 0, "n_columns": 0},
+ "input": {"path": "...", "sha256": "...", "format": "...", "table": null, "sql": null, "n_rows": 0, "n_columns": 0},
  "parameters": {"dataset_id": "...", "target": null, "group": null, "alpha": 0.05},
  "clean_config": {"path": null, "sha256": null, "steps_executed": 0},
- "discovery": {"input_root": "...", "task_file": "...", "case_file": "...", "case_id": "...", "selection": "case_reference", "output_contract": {...}},
+  "discovery": {"input_root": "...", "task_file": "...", "case_file": "...", "case_id": "...", "selection": "case_reference", "output_contract": {...}},
  "citation": "..."}
 ```
 

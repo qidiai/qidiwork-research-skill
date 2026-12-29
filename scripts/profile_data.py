@@ -205,6 +205,7 @@ def profile_dataframe(frame: pd.DataFrame, meta: dict[str, Any], *, dataset_id: 
             "sha256": meta.get("sha256"),
             "size_bytes": meta.get("size_bytes"),
             "table": meta.get("table"),
+            "sql": meta.get("sql"),
             "tables": meta.get("tables"),
             "table_row_counts": meta.get("table_row_counts"),
             "n_rows": n_rows,
@@ -265,6 +266,12 @@ def profile_markdown(profile: dict[str, Any]) -> str:
     lines.append(f"- SHA-256: `{dataset.get('sha256')}`")
     lines.append(f"- Shape: {dataset.get('n_rows')} rows × {dataset.get('n_columns')} columns")
     lines.append(f"- Duplicate rows: {profile['duplicates']['duplicate_rows']} ({profile['duplicates']['duplicate_row_rate']:.1%})")
+    if dataset.get("sql"):
+        lines.append("- SQL query:")
+        lines.append("")
+        lines.append("```sql")
+        lines.append(str(dataset["sql"]))
+        lines.append("```")
     lines.append("")
     lines.append("## Columns")
     lines.append("")

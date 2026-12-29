@@ -67,14 +67,15 @@
 - `profile.json` / `profile.md`：数据结构与质量剖析。
 - `cleaned.csv`、`cleaning_log.json`（执行清洗时）：清洗后的数据与每步规则、行数/单元格变化。
 - `stats.json`、`correlation_pearson.csv`、`correlation_spearman.csv`（执行统计时）。
-- `figures/*.png`、`figures.json`：图及登记信息。
+- `figures/*.png`、`figures.json`、`figures/target_scatter_points.csv`：图、登记信息与散点逐点数据。
 - `report.md`（或调用方指定的报告文件名）：报告草稿或最终报告。
 - `qa_report.json`：质量检查结论与证据。
+- `verification_report.json` / `.md`、`row_audit.csv`：独立清洗重放、统计复算、行审计与散点回查结果。
 - `provenance.json`：命令、输入哈希、软件版本、参数、输出清单。
 - `result.json`：机器可读结果信封，包含至少
-  - `case_id`, `status`（`success` / `partial` / `failed`）、`source`（数据来源与哈希）、`results`、`evidence`、`uncertainty`、`exceptions`、`change_records`、`qa`。
+  - `case_id`, `status`（`success` / `partial` / `failed`）、`source`（数据来源与哈希）、`results`、`evidence`、`uncertainty`、`exceptions`、`change_records`、`qa`、`verification`。
 
-`report.md` 必须有「任务回答」章节；pipeline 默认 `partial`，只有填入真实任务回答并清除草稿标记、通过严格 QA（0 warning / 0 fail）后才允许 `success`。`assemble --status success` 会重新跑 QA；旧 QA、缺失 QA、修改后的报告都不会绕过。任何 warning/fail、报告仍处草稿或契约必填顶层字段缺失都会降级 `partial` 并返回退出码 2。
+`report.md` 必须有「任务回答」章节；pipeline 默认 `partial`，只有填入真实任务回答并清除草稿标记、通过严格 QA（0 warning / 0 fail）且独立核验 7/7 通过后才允许 `success`。`assemble --status success` 会重新跑 QA 与独立核验；旧 QA/核验、缺失 QA、修改后的报告或数据都不会绕过。任何 warning/fail、核验失败、报告仍处草稿或契约必填顶层字段缺失都会降级 `partial` 并返回退出码 2。
 
 提交到玻尔题目时，须把 `output_contract` 的全部必需字段合并进 `result.json`；本 Skill 的附加字段只做补充，不覆盖原契约字段。已有 `result.json` 中的契约必填顶层字段在重新 assemble 时保留。
 
@@ -93,11 +94,11 @@
 2. 在 Concrete、Iris、Wine（CSV 与 SQLite 各至少一种）上运行端到端 demo，得到剖析、清洗、统计、图、报告草稿与质量报告。
 3. 清洗日志能说明每一步改变了多少行/单元格；错误配置（缺列、非法 op）产生可定位错误而不是静默跳过。
 4. 统计结果给出样本量、检验名、统计量、p 值、效应量、探索性说明；分组 Shapiro-Wilk、Levene、Kruskal-Wallis 参考与适用时的两项 95% CI；分组少于 2、方差为 0、`alpha` 越界等边界情况不崩溃且如实说明。
-5. 报告质量检查能发现缺失章节（含任务回答）、占位符、过短章节、缺失图表、草稿标记、明显未被证据支撑的数字、input→cleaned→stats 哈希链不一致与越出 run 目录的图路径；严格 QA 或最终 `success` 不放行任何 warning/fail；打包构建拒绝本机绝对路径/缺失文件。
-6. 输入自动发现、`case.json` 引用优先、单候选自动选中、多候选报错、SQLite 单表自动选表、多表报错都有测试；`assemble --status success` 不能绕过严格 QA。
+5. 报告质量检查能发现缺失章节（含任务回答）、占位符、过短章节、缺失图表、草稿标记、明显未被证据支撑的数字、input→cleaned→stats 哈希链不一致与越出 run 目录的图路径；独立核验能发现清洗重放、行审计、统计复算、BH-FDR、散点逐点或哈希链不一致；严格 QA 或最终 `success` 不放行任何 warning/fail/核验失败；打包构建拒绝本机绝对路径/缺失文件。
+6. 输入自动发现、`case.json` 引用优先、单候选自动选中、多候选报错、SQLite 单表自动选表、多表 SQL 查询与 `--table` 校验都有测试；SQL 查询文本贯穿 profile/cleaning/provenance；`assemble --status success` 不能绕过严格 QA 或独立核验。
 7. 日志文件包含 trace_id、时间、级别、模块、函数、文件:行号；出错时可按 trace_id 还原过程。
 8. Skill 包大小与文件数满足上限；`SKILL.md` 有合法 frontmatter 且能指导 Agent 读取任务和输出契约。
 
 ## 8. 约束与已知限制
 
-详见 `docs/KNOWN-ISSUES.md`。当前 v0.2.0 尚未在玻尔官方 DeepSeek Harness 上实测；三组对照（白板 Agent、简单 Prompt、同领域 Top SKILL）尚无实测数据，任何成绩只能实测后填写。
+详见 `docs/KNOWN-ISSUES.md`。官方首轮（v0.2.0）得分 73/100；v0.3.0 后续提交因平台模型网关 HTTP 400 未出分，v0.4.0 待平台恢复后提交；三组对照（白板 Agent、简单 Prompt、同领域 Top SKILL）尚无实测数据，任何增益只能实测后填写。

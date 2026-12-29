@@ -2,6 +2,17 @@
 
 按时间倒序记录。格式：日期 / 变更 / 原因 / 验证。
 
+## 2026-12-29 — v0.4.0：独立复算核验、SQL 血缘修复与散点逐点回查
+
+- **现实反馈**：官方 12 月赛 attempt 185858（v0.2.0）总得分 **73/100**；逐项明细未公开。后续 v0.3.0 的 197804/197856/197906 均因评测时模型网关 HTTP 400（evaluation_error）未出分；官方 10:05 明确“非提交格式问题”，转内部保障群处理。改造依据：官方 rubric（实际效果 40 / 使用增益 25 / 创新增益 15 / 可靠体验 10 / 生态贡献 10 + GitHub 5）与公开高分作品对比。
+- **关键 bug：`--sql` 血缘断链**。v0.3.0 允许 `pipeline --sql` 由多表 JOIN 查询启动，但 `_input_from_meta` 不保存 SQL、`do_clean`/`clean_file` 不接收 SQL：clean 会退回原始表或直接因多表失败，profile/清洗/统计口径不一致。修复：SQL 贯穿 `profile.dataset`、`cleaning_log`、`provenance.input`；`clean_file` 把 SQL 传给 `read_table`；`_analysis_frame` 兜底也用 SQL；`profile.md` 展示实际查询。验证：`tests/test_verify.py::test_sql_pipeline_keeps_query_lineage_and_verifies`（多表 LEFT JOIN、未匹配行、verify 重放）。
+- **独立核验 `verify_run.py`**：新增 `scripts/verify_run.py`（7 项检查）：required_artifacts、input_integrity、hash_chain、clean_replay、row_audit、stats_recompute、figure_points。它重读原始输入、重放清洗、独立复算摘要/Welch/ANOVA/效应量/CI/相关/BH-FDR、核对源行映射，并逐点核对散点数据；写 `verification_report.json/.md`。`verify` CLI 退出 0/2。
+- **散点逐点数据**：目标散点图同时写 `figures/target_scatter_points.csv`，记录 panel/feature/target/analysis_row/group/x/y 与 point_count；verify 按 analysis_row 回查 cleaned.csv 的数量、x/y 与分组一致，registry/报告/result evidence 登记。
+- **成功门槛升级**：`assemble` 在严格 QA 后自动重跑独立核验；`success` 需 QA 与 verify 同时通过，否则降级 `partial` 并返回 2。result 新增 `verification` 与 `verification_report` evidence；`verification` 纳入 extra-result 受保护字段。报告复现证据新增核验说明与散点数据哈希。
+- **契约绑定 `$map`**：`--extra-result` 支持 `{"$map":"$.stats.group_summary","columns":{"batch":"group","count":"n"}}` 数组改名投影；仍支持 `$.` 引用、嵌套对象深度合并与 Agent 字段递归保留。验证：契约测试加入 group_rows 投影。
+- **测试与演示**：`python -m pytest tests -q` → **56 passed**；新增 `test_verify_passes_and_detects_stats_point_and_cleaned_tampering`（分别篡改 stats/散点/cleaned/row_audit 均 fail）与 SQL 血缘测试；`python examples/run_demos.py` → 5 个 demo `ALL_OK`，QA 8 pass/1 warn/0 fail，verify 7/7 通过。
+- **文档**：README、SKILL、SUBMISSION、docs/DESIGN、docs/KNOWN-ISSUES、references/contracts、docs/CHANGELOG 同步到 v0.4.0；测试数更新为 56。
+
 ## 2026-12-28 — v0.3.0：首轮 attempt 185858（73 分）后的改进
 
 - **现实反馈**：首次提交尝试 185858 已完整评分，得分 **73/100（outcome=partial）**；使用 1/5 次机会。评分侧只提供总分与 summary，没有逐维扣分明细；改进依据来自官方 rubric、已提交包和高分公开样板。

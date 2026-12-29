@@ -531,6 +531,19 @@ def build_report(
             lines.append(f"| `{name}` | {role} | `{sha256_file(path)}` |")
         else:
             lines.append(f"| `{name}` | {role} | {_t(is_zh, '缺失', 'missing')} |")
+    points_path = run / "figures" / "target_scatter_points.csv"
+    if points_path.exists():
+        lines.append(
+            f"| `figures/target_scatter_points.csv` | {_t(is_zh, '散点图逐点数据与源行映射', 'scatter point data with source rows')} | `{sha256_file(points_path)}` |"
+        )
+    lines.append("")
+    lines.append(
+        _t(
+            is_zh,
+            "- 独立核验：`assemble` 会自动重读原始输入、重放清洗、复算统计并逐点核对散点；`success` 要求严格 QA 与独立核验同时通过，结果见 `verification_report.json` / `.md`。",
+            "- Independent verification: `assemble` re-reads raw input, replays cleaning, recomputes statistics and audits plotted points; `success` requires both strict QA and this verifier, recorded in `verification_report.json`/`.md`.",
+        )
+    )
     if provenance:
         lines.append("")
         commands = provenance.get("commands") or []

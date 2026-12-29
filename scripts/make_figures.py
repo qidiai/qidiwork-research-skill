@@ -14,7 +14,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from qidi_io import now_iso, sha256_file, slugify, write_json
+from qidi_io import now_iso, sha256_file, slugify, write_csv, write_json
 from qidi_logging import get_logger
 
 LOG = get_logger("qidi.figures")
@@ -173,6 +173,7 @@ def make_figures(
 
     # 4. Target scatter (top absolute Pearson correlations with a numeric target)
     if target and target in frame.columns and pd.api.types.is_numeric_dtype(frame[target]):
+        point_rows: list[dict[str, Any]] = []
         peers = [name for name in numeric if name != target]
         scored: list[tuple[str, float]] = []
         for name in peers:
@@ -193,7 +194,27 @@ def make_figures(
                 group_levels = sorted([str(v) for v in frame[group].dropna().astype(str).unique()])[:8]
             for ax, (name, r) in zip(axes.flat, top):
                 ax.set_visible(True)
-                pair = pd.DataFrame({"x": pd.to_numeric(frame[name], errors="coerce"), "y": pd.to_numeric(frame[target], errors="coerce"), "g": frame[group].astype(str) if group and group in frame.columns else "all"}).dropna(subset=["x", "y"])
+                pair = pd.DataFrame(
+                    {
+                        "analysis_row": pd.Series(np.arange(len(frame)) + 1, index=frame.index),
+                        "x": pd.to_numeric(frame[name], errors="coerce"),
+                        "y": pd.to_numeric(frame[target], errors="coerce"),
+                        "g": frame[group].astype(str) if group and group in frame.columns else "all",
+                    },
+                    index=frame.index,
+                ).dropna(subset=["x", "y"])
+                for record in pair.itertuples(index=False):
+                    point_rows.append(
+                        {
+                            "panel": name,
+                            "feature": name,
+                            "target": target,
+                            "analysis_row": int(record.analysis_row),
+                            "group": str(record.g),
+                            "x": float(record.x),
+                            "y": float(record.y),
+                        }
+                    )
                 if group and group in frame.columns and len(group_levels) >= 2:
                     for level in group_levels:
                         subset = pair[pair["g"] == level]
@@ -210,7 +231,25 @@ def make_figures(
             fig.tight_layout(rect=(0, 0, 1, 0.96))
             scatter_path = fig_dir / "target_scatter.png"
             _save(fig, scatter_path)
-            figures.append({"id": "fig_target_scatter", "type": "scatter_target", "path": "figures/target_scatter.png", "title": f"Target relationships with {target}", "target": target, "features": [name for name, _ in top], "source_sha256": source_sha256})
+            points_path = fig_dir / "target_scatter_points.csv"
+            write_csv(
+                points_path,
+                pd.DataFrame(point_rows, columns=["panel", "feature", "target", "analysis_row", "group", "x", "y"]),
+            )
+            figures.append(
+                {
+                    "id": "fig_target_scatter",
+                    "type": "scatter_target",
+                    "path": "figures/target_scatter.png",
+                    "title": f"Target relationships with {target}",
+                    "target": target,
+                    "group": group,
+                    "features": [name for name, _ in top],
+                    "source_sha256": source_sha256,
+                    "point_data": "figures/target_scatter_points.csv",
+                    "point_count": len(point_rows),
+                }
+            )
             LOG.info("figure target scatter path=%s features=%s", scatter_path, [name for name, _ in top])
         else:
             warnings.append("no numeric feature with >=3 paired observations could be correlated with the target; scatter skipped")

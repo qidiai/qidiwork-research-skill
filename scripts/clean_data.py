@@ -366,12 +366,13 @@ def clean_file(
     out_dir: str | Path,
     config_path: str | Path | None = None,
     table: str | None = None,
+    sql: str | None = None,
 ) -> tuple[pd.DataFrame, dict[str, Any]]:
     """Read an input, clean by config, and write artifacts to out_dir."""
 
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
-    frame, meta = read_table(input_path, table=table)
+    frame, meta = read_table(input_path, table=table, sql=sql)
     config: dict[str, Any] | None = None
     if config_path:
         config = read_json(config_path)
@@ -400,6 +401,7 @@ def clean_file(
             "output_sha256": sha256_file(cleaned_path),
             "row_audit": {"path": audit_path.name, "rows": len(audit_rows), "removed": len(removed_reason)},
             "table": meta.get("table"),
+            "sql": meta.get("sql"),
         }
     )
     write_json(out / "cleaning_log.json", log)

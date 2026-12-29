@@ -73,7 +73,7 @@
 
 ### 复现证据
 
-- 证据文件：`profile.json`、`cleaning_log.json`、`stats.json`、`figures.json`、`provenance.json`、报告；自定义脚本与结果文件也列入。
+- 证据文件：`profile.json`、`cleaning_log.json`、`row_audit.csv`、`cleaned.csv`、`stats.json`、`figures.json`、`figures/target_scatter_points.csv`、`verification_report.json/md`、`provenance.json`、报告；自定义脚本与结果文件也列入。
 - SHA-256、命令、版本、trace_id、日志位置。
 - 报告数字全部可回溯；不允许手动改数字不更新证据。
 
@@ -108,9 +108,10 @@
 ## 5. 自检命令
 
 ```bash
+python scripts/analyze.py verify --run-dir <run_dir>
 python scripts/analyze.py qa --run-dir <run_dir> --strict
 python scripts/analyze.py assemble --run-dir <run_dir> --status success
 python -c "import json; q=json.load(open('<run_dir>/qa_report.json', encoding='utf-8')); print(q['passed'], q['summary']); print(q['failed']); print(q['warnings'][:5])"
 ```
 
-如果 `qa --strict` 或 `assemble --status success` 返回退出码 2：看 `failed` 列表并修报告/证据；不要通过改 `qa_report.json` 强行通过。`assemble` 每次都会按当前报告重新跑 QA，旧 QA 报告或手动改 `result.json.status` 不会绕过。
+如果 `verify`、`qa --strict` 或 `assemble --status success` 返回退出码 2：看 `verification_report.json` 的 `failed` 与 `qa_report.json` 的 `failed` 并修报告/证据；不要通过改 QA/verification 报告强行通过。`assemble` 每次都会按当前产物重新跑严格 QA 与独立核验，旧报告或手动改 `result.json.status` 不会绕过。

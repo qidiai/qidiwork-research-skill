@@ -36,8 +36,9 @@ from qidi_io import get_versions, now_iso, read_json, read_table, sha256_file, w
 from qidi_logging import configure_logging, get_logger, get_trace_id, log_environment, new_trace_id
 from report_builder import build_report
 from report_quality import write_qa
+from verify_run import verify_run
 
-VERSION = "0.3.0"
+VERSION = "0.4.0"
 LOG = get_logger("qidi.analyze")
 
 APP_OUTPUT = Path("/app/output")
@@ -72,22 +73,57 @@ def _deep_update(target: dict[str, Any], incoming: dict[str, Any]) -> None:
             target[key] = value
 
 
+def _resolve_pointer(pointer: str, roots: dict[str, Any]) -> Any:
+    """Resolve a ``$.root.path[0]`` pointer in extra-result bindings."""
+
+    parts = [part for part in re.split(r"\.|\[|\]", pointer[2:]) if part]
+    if not parts or parts[0] not in roots:
+        raise ValueError(f"unresolved extra-result reference {pointer!r}; roots={sorted(roots)}")
+    current = roots[parts[0]]
+    for part in parts[1:]:
+        if isinstance(current, dict) and part in current:
+            current = current[part]
+        elif isinstance(current, list) and part.isdigit() and int(part) < len(current):
+            current = current[int(part)]
+        else:
+            raise ValueError(f"unresolved extra-result reference {pointer!r} at {part!r}")
+    return current
+
+
+def _column_value(item: Any, key: str) -> Any:
+    """Read a column from a mapped row, allowing dotted nested paths."""
+
+    if not isinstance(item, dict):
+        raise ValueError(f"$map row must be an object when columns are used; got {type(item).__name__}")
+    if key in item:
+        return item[key]
+    current: Any = item
+    for part in key.split("."):
+        if isinstance(current, dict) and part in current:
+            current = current[part]
+        else:
+            raise ValueError(f"$map column {key!r} not found in row keys {sorted(item)}")
+    return current
+
+
 def _resolve_refs(value: Any, roots: dict[str, Any]) -> Any:
-    """Resolve ``$.root.path[0]`` strings in extra-result bindings to real computed values."""
+    """Resolve ``$.root.path`` references and ``$map`` row projections."""
 
     if isinstance(value, str) and value.startswith("$."):
-        parts = [part for part in re.split(r"\.|\[|\]", value[2:]) if part]
-        if not parts or parts[0] not in roots:
-            raise ValueError(f"unresolved extra-result reference {value!r}; roots={sorted(roots)}")
-        current = roots[parts[0]]
-        for part in parts[1:]:
-            if isinstance(current, dict) and part in current:
-                current = current[part]
-            elif isinstance(current, list) and part.isdigit() and int(part) < len(current):
-                current = current[int(part)]
-            else:
-                raise ValueError(f"unresolved extra-result reference {value!r} at {part!r}")
-        return current
+        return _resolve_pointer(value, roots)
+    if isinstance(value, dict) and "$map" in value:
+        pointer = value.get("$map")
+        if not isinstance(pointer, str) or not pointer.startswith("$."):
+            raise ValueError(f"$map requires a $. pointer, got {pointer!r}")
+        source = _resolve_pointer(pointer, roots)
+        if not isinstance(source, list):
+            raise ValueError(f"$map source {pointer!r} is not a list")
+        columns = value.get("columns")
+        if columns is None:
+            return [_resolve_refs(item, roots) for item in source]
+        if not isinstance(columns, dict) or not columns:
+            raise ValueError("$map columns must be a non-empty object")
+        return [{str(out_key): _column_value(item, str(src_key)) for out_key, src_key in columns.items()} for item in source]
     if isinstance(value, dict):
         return {key: _resolve_refs(child, roots) for key, child in value.items()}
     if isinstance(value, list):
@@ -198,7 +234,7 @@ def _stage(prov: dict[str, Any], name: str, *, extra: dict[str, Any] | None = No
 
 
 def _input_from_meta(meta: dict[str, Any]) -> dict[str, Any]:
-    keys = ["path", "file_name", "format", "table", "tables", "table_row_counts", "sha256", "size_bytes", "n_rows", "n_columns", "columns"]
+    keys = ["path", "file_name", "format", "table", "sql", "tables", "table_row_counts", "sha256", "size_bytes", "n_rows", "n_columns", "columns"]
     return {k: meta.get(k) for k in keys if k in meta}
 
 
@@ -208,6 +244,7 @@ def _input_from_profile(profile: dict[str, Any]) -> dict[str, Any]:
         "path": ds.get("path"),
         "format": ds.get("format"),
         "table": ds.get("table"),
+        "sql": ds.get("sql"),
         "tables": ds.get("tables"),
         "table_row_counts": ds.get("table_row_counts"),
         "sha256": ds.get("sha256"),
@@ -236,7 +273,7 @@ def _analysis_frame(run_dir: Path, prov: dict[str, Any]) -> tuple[pd.DataFrame, 
     path = input_info.get("path")
     if not path:
         raise FileNotFoundError("provenance has no input path; rerun profile with --input")
-    frame, _meta = read_table(path, table=input_info.get("table"))
+    frame, _meta = read_table(path, table=input_info.get("table"), sql=input_info.get("sql"))
     return frame, str(path), str(input_info.get("sha256") or "")
 
 
@@ -328,6 +365,7 @@ def do_clean(run_dir: str | Path, *, config_path: str | Path | None = None) -> d
         out_dir=out,
         config_path=config_path,
         table=input_info.get("table"),
+        sql=input_info.get("sql"),
     )
     prov["clean_config"] = {
         "path": str(config_path) if config_path else None,
@@ -454,6 +492,26 @@ def do_qa(run_dir: str | Path, *, report_path: str | Path | None = None, strict:
     return qa
 
 
+def do_verify(run_dir: str | Path) -> dict[str, Any]:
+    """Independently replay and verify a run, writing verification_report.*."""
+
+    out = _ensure_dir(run_dir)
+    prov = _read_provenance_or_error(out)
+    started = time.perf_counter()
+    report = verify_run(out)
+    prov.setdefault("commands", []).append({"command": " ".join(sys.argv), "at": now_iso(), "trace_id": get_trace_id()})
+    _stage(prov, "verify", extra={"passed": report.get("passed"), "summary": report.get("summary"), "failed": len(report.get("failed", []))})
+    _save_prov(out, prov)
+    LOG.info(
+        "verify stage done dir=%s elapsed_s=%.3f passed=%s summary=%s",
+        out,
+        time.perf_counter() - started,
+        report.get("passed"),
+        report.get("summary"),
+    )
+    return report
+
+
 def _artifact_evidence(run_dir: Path, *, report_name: str = "report.md") -> dict[str, dict[str, Any]]:
     roles = {
         "profile.md": "human-readable data profile",
@@ -466,6 +524,8 @@ def _artifact_evidence(run_dir: Path, *, report_name: str = "report.md") -> dict
         "correlation_spearman.csv": "Spearman correlation matrix",
         "figures.json": "figure registry",
         "qa_report.json": "report quality checks",
+        "verification_report.json": "independent verification checks",
+        "verification_report.md": "human-readable verification report",
         "provenance.json": "commands, versions, input/output hashes",
         "result.json": "machine-readable result envelope",
     }
@@ -494,6 +554,16 @@ def _artifact_evidence(run_dir: Path, *, report_name: str = "report.md") -> dict
                     inside_run = False
                 if inside_run and path.exists():
                     artifacts[rel] = {"path": rel, "role": f"figure ({item.get('type')})", "sha256": sha256_file(path), "bytes": path.stat().st_size}
+                points_rel = str(item.get("point_data") or "")
+                if points_rel:
+                    points_path = (run_dir / points_rel).resolve()
+                    try:
+                        points_path.relative_to(run_dir.resolve())
+                        points_inside = True
+                    except (OSError, ValueError):
+                        points_inside = False
+                    if points_inside and points_path.exists():
+                        artifacts[points_rel] = {"path": points_rel, "role": "figure point-data audit", "sha256": sha256_file(points_path), "bytes": points_path.stat().st_size}
         except Exception as exc:  # noqa: BLE001
             LOG.warning("could not register figure artifacts: %s", exc)
     return artifacts
@@ -553,6 +623,30 @@ def do_assemble(
     elif strict and has_report:
         qa = write_qa(out, report_path=report_path, strict=True)
 
+    # Independent replay: re-read the raw input, replay cleaning, recompute the
+    # statistics and check every plotted scatter point. A final success must
+    # pass both strict QA and this verifier.
+    verification: dict[str, Any] | None = None
+    if profile and stats and has_report and (out / "cleaned.csv").exists():
+        try:
+            verification = do_verify(out)
+        except Exception as exc:  # noqa: BLE001
+            LOG.exception("independent verification crashed")
+            verification = {
+                "passed": False,
+                "summary": {},
+                "checks": [],
+                "failed": [f"verify crashed: {type(exc).__name__}: {exc}"],
+            }
+        if status == "success" and not verification.get("passed"):
+            failed_verification = "; ".join(str(item) for item in verification.get("failed", [])[:4])
+            LOG.warning("requested status=success but independent verification failed; downgrading to partial: %s", failed_verification)
+            status = "partial"
+            note = ((note + " ") if note else "") + f"Independent verification failed: {failed_verification}"
+    elif status == "success":
+        status = "partial"
+        note = ((note + " ") if note else "") + "Independent verification skipped: profile, stats, cleaned.csv or report is missing."
+
     source: dict[str, Any] = {"input": dict(prov.get("input") or {})}
     if prov.get("citation"):
         source["citation"] = prov.get("citation")
@@ -606,6 +700,8 @@ def do_assemble(
         exceptions.append(note or "Generic EDA artifacts produced; task-specific analysis/interpretation has not been verified.")
     if qa and not qa.get("passed"):
         exceptions.extend(qa.get("failed", []))
+    if verification and not verification.get("passed"):
+        exceptions.extend(f"verification: {item}" for item in verification.get("failed", [])[:10])
     if status == "failed":
         exceptions.append(note or "Analysis failed before a complete result was produced.")
 
@@ -641,6 +737,7 @@ def do_assemble(
             "language": params.get("language", "zh"),
             "report": resolved_report_name if has_report else None,
             "qa_passed": bool(qa.get("passed")) if qa else False,
+            "verification_passed": bool(verification.get("passed")) if verification else False,
             "note": note,
         },
         "results": {
@@ -655,6 +752,12 @@ def do_assemble(
         "exceptions": exceptions,
         "change_records": change_records,
         "qa": {"passed": bool(qa.get("passed")) if qa else False, "summary": (qa or {}).get("summary"), "warnings": (qa or {}).get("warnings", []), "failed": (qa or {}).get("failed", [])},
+        "verification": {
+            "passed": bool(verification.get("passed")) if verification else False,
+            "summary": (verification or {}).get("summary") or {},
+            "failed": (verification or {}).get("failed", []),
+            "report": "verification_report.json" if verification else None,
+        },
         "extensions": extensions,
         "trace_id": prov.get("trace_id"),
     }
@@ -688,7 +791,7 @@ def do_assemble(
         extra_payload = read_json(extra_path)
         if not isinstance(extra_payload, dict):
             raise ValueError("extra-result must be a JSON object")
-        protected = sorted({"status", "qa", "evidence", "trace_id"} & set(extra_payload))
+        protected = sorted({"status", "qa", "verification", "evidence", "trace_id"} & set(extra_payload))
         if protected:
             raise ValueError(f"extra-result may not override protected fields: {protected}")
         resolved_extra = _resolve_refs(
@@ -718,6 +821,7 @@ def do_assemble(
         "cleaning_log": "cleaning_log.json" if cleaning else None,
         "report": resolved_report_name if has_report else None,
         "qa_report": "qa_report.json" if qa else None,
+        "verification_report": "verification_report.json" if (out / "verification_report.json").exists() else None,
     }
 
     write_json(out / result_name, result)
@@ -784,6 +888,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--report", default=None, help="report path (default: <run-dir>/report.md)")
     p.add_argument("--strict", action="store_true", help="treat warnings as failures")
 
+    p = sub.add_parser("verify", parents=[common], help="independently replay cleaning, recompute stats and audit plotted points")
+    p.add_argument("--run-dir", required=True)
+
     p = sub.add_parser("assemble", parents=[common], help="assemble result.json")
     p.add_argument("--run-dir", required=True)
     p.add_argument("--status", choices=["success", "partial", "failed"], default=None)
@@ -791,7 +898,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--case-id", default=None)
     p.add_argument("--report-name", default=None, help="report filename (default: value from the report stage, else report.md)")
     p.add_argument("--strict", action="store_true", help="run QA in strict mode; success always requires strict QA")
-    p.add_argument("--extra-result", default=None, help="JSON object of contract/task fields to deep-merge into result.json (cannot override status/qa/evidence/trace_id)")
+    p.add_argument("--extra-result", default=None, help="JSON object of contract/task fields to deep-merge into result.json (cannot override status/qa/verification/evidence/trace_id)")
 
     p = sub.add_parser("pipeline", parents=[common], help="run profile→clean→stats→figures→report→qa→result")
     p.add_argument("--id", default=None, help="dataset id (default: case.json case_id, else data file stem)")
@@ -879,6 +986,12 @@ def cmd_report(args: argparse.Namespace) -> int:
 def cmd_qa(args: argparse.Namespace) -> int:
     qa = do_qa(args.run_dir, report_path=args.report, strict=args.strict)
     return 0 if qa.get("passed") else 2
+
+
+def cmd_verify(args: argparse.Namespace) -> int:
+    report = do_verify(args.run_dir)
+    print(json.dumps({"passed": report.get("passed"), "summary": report.get("summary"), "failed": report.get("failed", [])}, ensure_ascii=False))
+    return 0 if report.get("passed") else 2
 
 
 def cmd_assemble(args: argparse.Namespace) -> int:
@@ -980,6 +1093,7 @@ HANDLERS = {
     "figures": cmd_figures,
     "report": cmd_report,
     "qa": cmd_qa,
+    "verify": cmd_verify,
     "assemble": cmd_assemble,
     "pipeline": cmd_pipeline,
     "hypotheses": cmd_hypotheses,
