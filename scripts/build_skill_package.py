@@ -55,9 +55,25 @@ def validate(files: list[Path]) -> None:
     missing_required = [name for name in REQUIRED_FILES if name not in present]
     if missing_required:
         raise ValueError(f"required file(s) missing from skill package: {missing_required}")
-    github_url = (ROOT / "GITHUB_URL.txt").read_text(encoding="utf-8").strip()
+    github_lines = [line.strip() for line in (ROOT / "GITHUB_URL.txt").read_text(encoding="utf-8").splitlines() if line.strip()]
+    github_url = github_lines[0] if github_lines else ""
     if not re.match(r"^https://github\.com/[^/\s]+/[^/\s]+/?$", github_url):
         raise ValueError(f"GITHUB_URL.txt must contain a public GitHub repository URL, got: {github_url!r}")
+    if len(github_lines) > 2:
+        raise ValueError("GITHUB_URL.txt may contain at most a URL and one relative entry file path")
+    if len(github_lines) == 2:
+        entry_rel = github_lines[1]
+        entry_parts = entry_rel.replace("\\", "/").split("/")
+        if entry_rel.startswith(("/", "\\")) or ":" in entry_rel or ".." in entry_parts:
+            raise ValueError(f"GITHUB_URL.txt second line must be a safe relative file path, got: {entry_rel!r}")
+        entry_path = (ROOT / entry_rel).resolve()
+        try:
+            entry_path.relative_to(ROOT.resolve())
+            entry_inside = True
+        except (OSError, ValueError):
+            entry_inside = False
+        if not entry_inside or not entry_path.is_file():
+            raise ValueError(f"GITHUB_URL.txt second line does not name a file in the submission: {entry_rel!r}")
     if len(files) > MAX_FILES:
         raise ValueError(f"skill package has {len(files)} files > {MAX_FILES}")
     total = 0
