@@ -9,6 +9,7 @@
 - **numeric_traceability 兼容合法证据**：纳入根目录自定义 JSON（如 `supplementary_results.json`）与 `task_brief` 中的任务常数（如 40 MPa 阈值）；仍排除 `result/qa_report/verification_report/result_extra`，避免结果封装自身数字自证。QA 失败提示补充 `--contrast` 与自定义证据指引。验证：56 tests。
 - **效率与收尾规则**：报告中的 trace/命令注明是“报告生成时”快照，后续以 provenance 为准；SKILL 明确不要通读源码、不要为了重复核对再写完整复算脚本（verify 已独立重算）、`assemble --status success` 是最后一步、不得手工刷新哈希；如果必须改，重跑 assemble。试点中 Agent 因 trace/哈希不同步而手工补 hash 的路径因此被提示消除。
 - **版本与验证**：`VERSION = 0.8.0`；`python -m pytest tests -q` → **56 passed**；5 个 demo 全部 `ALL_OK`；本地 benchmark 使用同一模型/任务/工具，原始输出保留在仓库外。
+- **v0.8.0 正式提交**：attempt **198029**（36 个技能文件，1,567,179-byte bundle，sha256 `67d4c5bd…`）于 12-29 13:38 提交；13:45 仍 `pending_review / evaluation_failed`，验证日志 `STANDALONE_INGRESS ... files=35`、`submission_sha256=bb52aae2…`、`Standalone evaluation failed: RuntimeError`；平台字段 countsTowardQuota=false。模型网关故障未恢复，当前有效最高分仍为 73。
 
 ## 2026-12-29 — v0.6.0：task.md 问题摘录、证据引用门禁与结果回填任务回答
 

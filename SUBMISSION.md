@@ -1,7 +1,7 @@
 # SUBMISSION — QidiWork Research Analysis Skill
 
 > 玻尔 AI 产品挑战赛 Skill 共创（共创三群）/ 科研多步骤数据分析方向。
-> **当前状态：v0.8.0 本地验证版；公开 GitHub：<https://github.com/qidiai/qidiwork-research-skill>；三组正式对照尚未实测。** 官方 12 月赛 attempt 185858 总得分 **73/100**（逐项明细未公开）；v0.3.0 后续提交因平台模型网关 HTTP 400 未出分。已完成一个本地单任务对照试点（不是官方分数，见第三节）；任何具体增益数字都将在实验完成后如实填写。
+> **当前状态：v0.8.0 本地验证版；公开 GitHub：<https://github.com/qidiai/qidiwork-research-skill>；三组正式对照尚未实测。** 官方 12 月赛 attempt 185858 总得分 **73/100**（逐项明细未公开）；v0.3.0 后续提交及 v0.8.0 attempt 198029 均因平台评测异常（evaluation_error，未出分）未取得分数；官方已说明此前同类失败为模型网关 HTTP 400、非提交格式问题，处理中。当前有效最高分仍为 73。已完成本地四任务两轮对照试点（不是官方分数，见第三节）。
 
 ## 一、好任务：真实问题是什么
 
