@@ -36,8 +36,13 @@ could not be compared). We then replayed the exact 185858 submission: its
 35-message trace plus the rebuilt package produced a **903,787-byte** bundle
 (matching the 185858 record) and scored **53.0** (attempt 198511, partial,
 final). The same v0.2.0 source therefore scored 73, 39 and 53 across three
-submissions. This remains unexplained; we stopped further submissions pending
-official clarification. The official package downloaded later confirms
+submissions. This remains unexplained. We then reconstructed the exact v0.3.0
+submission (197804 record) with its original 54-message trace; the preflight
+bundle was **1,064,975 bytes**, matching the 197804 record. Submitting it
+failed with HTTP 429 `contest_quota_exceeded` (`used_submissions=5`,
+`max_submissions=5`); attempt 198524 was created but never uploaded or
+evaluated. The submission quota is now exhausted, so v0.3.0 still has no score.
+The official package downloaded later confirms
 the fixed cases use UCI Concrete(1030), Iris(150) and Wine(178) snapshots plus
 SQLite; it does not expose the per-case question files, output contracts or
 Harbor grading details. The local pilot below was run with v0.8, not v0.2 or
