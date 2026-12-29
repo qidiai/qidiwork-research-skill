@@ -32,8 +32,12 @@ organizers have not yet responded to 198478; the platform record shows
 adding to the heavier workflow. Attempt 198501 then scored **39.0** (partial,
 final); the 185858 record for the same v0.2.0 source also says 32 files and
 383,315 bytes (the original bundle is not downloadable, so per-file hashes
-could not be compared). This 34-point drop is unexplained; we stopped further
-submissions pending official clarification. The official package downloaded later confirms
+could not be compared). We then replayed the exact 185858 submission: its
+35-message trace plus the rebuilt package produced a **903,787-byte** bundle
+(matching the 185858 record) and scored **53.0** (attempt 198511, partial,
+final). The same v0.2.0 source therefore scored 73, 39 and 53 across three
+submissions. This remains unexplained; we stopped further submissions pending
+official clarification. The official package downloaded later confirms
 the fixed cases use UCI Concrete(1030), Iris(150) and Wine(178) snapshots plus
 SQLite; it does not expose the per-case question files, output contracts or
 Harbor grading details. The local pilot below was run with v0.8, not v0.2 or
