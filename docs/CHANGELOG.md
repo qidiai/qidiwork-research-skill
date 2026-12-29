@@ -2,6 +2,15 @@
 
 按时间倒序记录。格式：日期 / 变更 / 原因 / 验证。
 
+## 2026-12-29 — 官方 198478 得 32.3333；回滚 v0.2.0 的 attempt 198501 得 39.0
+
+- **官方结果**：attempt 198478（v0.10.0）于 21:46（北京时间）出分 **32.3333/100**，`outcome=partial`、`scoringState=final`、`execStatus=completed`、`harbor_errors=0`；summary 为 “Partial credit — push your agent for a more complete, genuinely-derived solution.”。这比 185858（v0.2.0，73）低 40.67 分，比 198029（v0.8.0，64.3333）低 32 分；无逐项明细，官方尚未回复 198478；平台记录 `countsTowardQuota=false`，是否扣额度未获官方确认。
+- **判断**：三次出分呈 v0.2.0 73 → v0.8.0 64.3333 → v0.10.0 32.3333 的下降；同时 SKILL 从 7.5k chars 增至 12k chars，`pipeline` 产物和硬门槛显著增加。官方仅将 198029 归为正常波动，不能把下降完全归因于复杂度；但继续给重版本加功能的风险已经很高，最高分仍为 73。
+- **行动**：从 GitHub commit `dcf5b6cb4fefe4ddeab88dea3c7e5cd3f56b2549` 重建未改动的 v0.2.0 包（32 文件、383,315 bytes，manifest 全过，54 tests），生成 188 条脱敏轨迹并通过 dry-run；21:53（北京时间）提交为 attempt **198501**。
+- **198501 结果（22:50）**：`scored`、39.0/100、partial、final；耗时约 57 分钟。185858 的提交记录写明 v0.2.0、32 文件、383,315 bytes；本次重建包同源、同文件数、同字节数（原始 bundle 不可下载，未能逐文件比对），却从 73 降到 39，差 34 分。198029/198478/198501 的分数与版本复杂度并非单调关系。因无法判断是正常评测波动还是 12-28 至 12-29 间案例、判分器或模型条件变化，且官方尚未回复 198478/198501，已停止继续提交并请官方核查；当前有效最高分仍为 73。
+- **官方任务包**：`playground task download --challenge-id agent-6aefb2fd` 成功；`task.md` 确认固定案例使用 Concrete(1030)、Iris(150, bezdek)、Wine(178) 快照及 SQLite，并给出评分维度（实际效果 40、使用增益 25、创新 15、可靠体验 10、生态贡献 10、GitHub 公开链接 +5）；每案例具体问题/契约与 Harbor 判分细节仍不可得。本地试点使用同名 UCI 数据，但仍不能代替官方成绩。
+- **版本/状态**：代码库仍为 v0.10.0；官方最佳仍为 v0.2.0 的 73（198501 为同一来源的 39）。README、SUBMISSION、KNOWN-ISSUES、REQUIREMENTS、BENCHMARK、CHANGELOG 同步。
+
 ## 2026-12-29 — v0.10.0：可审计的 convert_units 单位换算算子
 
 - **原因**：官方题面把“单位与量纲差异”列为五种突破方向之一；此前遇到混合单位只能写补充脚本，且容易漏记换算因子/源单位。

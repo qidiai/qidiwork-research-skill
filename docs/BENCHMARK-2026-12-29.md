@@ -24,6 +24,22 @@ organizers also confirmed `quota_charged=0` for 197804, 197856, 197906 and
 198029. This does not change the local pilot's conclusions; it reinforces that
 local runs and single official scores should not be over-interpreted.
 
+**Later official result (21:46 Beijing time):** attempt 198478 using v0.10.0
+scored **32.3333/100** (partial, final), below both 73 and 64.3333. The
+organizers have not yet responded to 198478; the platform record shows
+`countsTowardQuota=false`. We therefore rolled back to the v0.2.0 package
+(commit `dcf5b6cb`, 32 files, 383,315 bytes) for attempt 198501 and stopped
+adding to the heavier workflow. Attempt 198501 then scored **39.0** (partial,
+final); the 185858 record for the same v0.2.0 source also says 32 files and
+383,315 bytes (the original bundle is not downloadable, so per-file hashes
+could not be compared). This 34-point drop is unexplained; we stopped further
+submissions pending official clarification. The official package downloaded later confirms
+the fixed cases use UCI Concrete(1030), Iris(150) and Wine(178) snapshots plus
+SQLite; it does not expose the per-case question files, output contracts or
+Harbor grading details. The local pilot below was run with v0.8, not v0.2 or
+v0.10, and did not predict official scores. Treat it only as workflow and
+efficiency evidence.
+
 ## Scope and controls
 
 - **Cases:** four local cases with pre-fixed numeric answers:
