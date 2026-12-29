@@ -40,7 +40,7 @@ from report_quality import task_answer_body, write_qa
 from task_brief import build_task_brief, format_task_brief, write_task_brief
 from verify_run import verify_run
 
-VERSION = "0.9.0"
+VERSION = "0.10.0"
 LOG = get_logger("qidi.analyze")
 
 APP_OUTPUT = Path("/app/output")

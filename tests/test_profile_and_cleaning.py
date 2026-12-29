@@ -134,6 +134,63 @@ def test_coerce_numeric_always_assigns_numeric_dtype():
     assert log2["steps"][0]["cells_changed"] == 3
     assert log2["warnings"]
 
+    # Mixed-unit conversion to a target unit, preserving row order and auditing
+    # source units. The unit column is rewritten to the target unit.
+    units = pd.DataFrame({"density": [1000.0, 2.5, 500.0], "unit": ["mg/mL", "g/mL", "mg/mL"]})
+    cleaned_units, units_log = clean_dataframe(
+        units,
+        {
+            "steps": [
+                {
+                    "op": "convert_units",
+                    "column": "density",
+                    "unit_col": "unit",
+                    "to": "g/mL",
+                    "factors": {"g/mL": 1, "mg/mL": 0.001},
+                }
+            ]
+        },
+    )
+    assert cleaned_units["density"].tolist() == [1.0, 2.5, 0.5]
+    assert cleaned_units["unit"].tolist() == ["g/mL", "g/mL", "g/mL"]
+    unit_step = units_log["steps"][0]
+    assert unit_step["rows_after"] == 3 and unit_step["detail"]["rows_converted"] == 3
+    assert unit_step["detail"]["unit_counts_source"] == {"g/mL": 1, "mg/mL": 2}
+
+    constant = pd.DataFrame({"density": [1000.0, 2000.0]})
+    cleaned_constant, constant_log = clean_dataframe(
+        constant,
+        {
+            "steps": [
+                {
+                    "op": "convert_units",
+                    "column": "density",
+                    "from": "mg/mL",
+                    "to": "g/mL",
+                    "factors": {"g/mL": 1, "mg/mL": 0.001},
+                }
+            ]
+        },
+    )
+    assert cleaned_constant["density"].tolist() == [1.0, 2.0]
+    assert constant_log["steps"][0]["detail"]["factor"] == 0.001
+
+    with pytest.raises(CleaningError, match="unknown unit"):
+        clean_dataframe(
+            pd.DataFrame({"density": [1.0], "unit": ["kg/L"]}),
+            {
+                "steps": [
+                    {
+                        "op": "convert_units",
+                        "column": "density",
+                        "unit_col": "unit",
+                        "to": "g/mL",
+                        "factors": {"g/mL": 1, "mg/mL": 0.001},
+                    }
+                ]
+            },
+        )
+
 
 def test_drop_missing_and_flag_outliers_zero_iqr():
     df = pd.DataFrame({"a": [1.0, None, 3.0], "b": [2, 2, 2]})

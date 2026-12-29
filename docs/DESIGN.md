@@ -91,7 +91,9 @@ qidiwork_research_skill/
 
 ### 4.3 cleaning_log.json
 
-`config` 保存原始清洗配置；`steps[]` 每步包含 `step`、`op`、`params`、`rows_before/after`、`cells_changed`、`columns`、`detail`、`warnings`；`summary` 汇总行数/缺失/重复/列变化；`input_sha256`、`output_sha256`。支持 op：`rename`、`drop_columns`、`strip_whitespace`、`missing_tokens`、`coerce_numeric`、`drop_duplicates`、`impute`、`flag_outliers`、`cap_outliers`、`drop_outliers`、`drop_missing`。未知 op 或缺失列直接报错，不跳过。
+`config` 保存原始清洗配置；`steps[]` 每步包含 `step`、`op`、`params`、`rows_before/after`、`cells_changed`、`columns`、`detail`、`warnings`；`summary` 汇总行数/缺失/重复/列变化；`input_sha256`、`output_sha256`。支持 op：`rename`、`drop_columns`、`strip_whitespace`、`missing_tokens`、`coerce_numeric`、`convert_units`、`drop_duplicates`、`impute`、`flag_outliers`、`cap_outliers`、`drop_outliers`、`drop_missing`。未知 op 或缺失列直接报错，不跳过。
+
+`convert_units` 要求 `column`、`to` 与 `factors`（源单位→目标单位的正比例因子，目标单位也须在 factors 中）；可用 `unit_col` 按行换算（非空测量缺单位/未知单位直接报错，转换后 `unit_col` 改写为目标单位），或 `from`+`to` 对整列固定换算。`detail` 记录 factor/rows_converted/源单位计数；verify 会在 clean_replay 中重放该换算。
 
 ### 4.4 stats.json
 
@@ -206,13 +208,14 @@ qidiwork_research_skill/
 - 无网络：测试数据先由 `examples/build_demo_data.py` 构建并提交到 examples/data（CSV/SQLite 文件由仓库保存，不随 Skill 包提交）。
 - 基线：先手动设计三组对照，未实测前不得在 SUBMISSION 填写具体提升数字。
 
-## 10. 当前实现状态（2026-12-29，v0.9.0）
+## 10. 当前实现状态（2026-12-29，v0.10.0）
 
 - 已实现：`discover/profile/clean/stats/figures/report/qa/verify/assemble/pipeline/hypotheses/compress-trace`；`input_discovery.py`、`task_brief.py`、`verify_run.py`、`evidence_bundle.py`；`qidi_logging.py`、`qidi_io.py`、`profile_data.py`、`clean_data.py`、`eda_stats.py`、`make_figures.py`、`report_builder.py`、`report_quality.py`；经验银行/假设评估/轨迹压缩修正版；`build_skill_package.py`；示例数据构造脚本与 56 个测试。
 - 已在本机验证：56 passed；5 个 demo 由 `examples/run_demos.py` 复现，退出码 0，QA `passed=true`（8 pass / 1 warn / 0 fail；warn 为草稿 `task_completion`），独立核验 7/7，result 默认 partial；合成 messy 清洗 7 步，26→24 行、缺失 2→0，result 同时记录 raw 26×4 / analyzed 24×5。
 - 输出证据包已验证：每个 demo 生成 `source_snapshot.csv`、`code/`（含 analyze.py / cleaning_config.json / manifest.json）、`reproduce.md`、`audit_trail.md`；`result.json.evidence` 可查其哈希，verify 逐值核对原始快照。
 - 任务闭环已验证：带 `task.md` 的契约测试会生成 `task_brief.json`、问题进入 `discover` 与报告草稿；`_complete_report` 后 `results.task_answers.status=final` 且正文引用 `stats.json`；草稿阶段为 draft。
 - 参考材料清点已验证：`discover` 列出 `reference_materials`，`task_brief.json`、provenance 与报告方法页包含材料清单；SKILL 要求分析前读原文；测试用 `data_dictionary.md` 覆盖。
+- 单位换算已验证：`convert_units` 的 `unit_col` 混合单位换算、固定 from→to 换算与未知单位报错均有断言；`cleaning_log.detail` 记录源单位计数/因子/行数，verify 重放覆盖（56 tests）。
 - 定向对比已验证：`--contrast treatment:control` 的 `difference` 为正且 CI 包含差值；`stats_recompute` 同时复算 contrast 与 BH-FDR；报告自动列出 left − right。
 - 本地对照试点（Concrete/Iris/Wine/两表 Wine JOIN 各两轮）：两轮合计 baseline 189 请求/227 工具调用/62.00 分钟/124 文件，Skill v0.8 204/248/42.81/412；所有条件数值正确，v0.8 每轮 QA 9/9、verify 7/7，JOIN 案例验证了多表 SQL 血缘。Concrete 第一轮 v0.6→v0.7→v0.8 的请求为 59→37→23。单轮波动大、墙钟受并发影响；两轮合计请求/工具 Skill 更多但墙钟更少，效率结论混合，不是官方分数；完整测量与限制见 [`BENCHMARK-2026-12-29.md`](BENCHMARK-2026-12-29.md)。
 - 目前不包含：真实官方案例的 `case.json` / `output_contract` 实测、三组基线实验、任务特定的回归/分类/时间序列模板；旧输出目录复用仍不自动清理（请每次用新 run 目录）。这些在 `docs/KNOWN-ISSUES.md` 中列为 P0/P1。

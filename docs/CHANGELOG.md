@@ -2,6 +2,13 @@
 
 按时间倒序记录。格式：日期 / 变更 / 原因 / 验证。
 
+## 2026-12-29 — v0.10.0：可审计的 convert_units 单位换算算子
+
+- **原因**：官方题面把“单位与量纲差异”列为五种突破方向之一；此前遇到混合单位只能写补充脚本，且容易漏记换算因子/源单位。
+- **实现**：`clean_data.py` 新增 `convert_units`：`column`、`to`、`factors`（源单位→目标单位因子）必填；`unit_col` 模式按行换算并校验非空测量的单位（缺失/未知单位直接抛 `CleaningError`），转换后把 `unit_col` 更新为目标单位；无 `unit_col` 时用 `from`+`to` 固定换算。`detail` 记录 `rows_converted`、`factor` 或 `unit_counts_source`、`unit_column_updated`。`_step_effect` 在报告中显示换算影响；`verify` 在 clean_replay 中重放同一配置。
+- **验证**：`tests/test_profile_and_cleaning.py` 扩展既有测试（不改测试数）：`[1000,2.5,500]`（mg/mL,g/mL,mg/mL）→ `[1.0,2.5,0.5]` g/mL 且单位列更新；固定 from→to 换算；未知单位抛错。`python -m pytest tests -q` → **56 passed**。
+- **文档/状态**：SKILL、README、SUBMISSION、DESIGN、REQUIREMENTS、references/contracts、KNOWN-ISSUES 与 CHANGELOG 同步；`VERSION = 0.10.0`。attempt 198029（v0.8.0）仍 evaluation_error，v0.10.0 尚未提交；当前有效最高分仍为 73。
+
 ## 2026-12-29 — v0.9.0：reference_materials 清点，避免漏读数据字典与约束
 
 - **原因**：官方题面与运行契约要求先读数据字典、字段语义和约束，固定案例包含科研材料；v0.8.0 的 `discover` 只列 task/case/数据候选，可能漏掉输入目录中的数据字典/附录。

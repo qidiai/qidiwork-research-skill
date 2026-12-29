@@ -2,7 +2,7 @@
 
 面向科研数据工作的 Agent Skill：把 CSV / TSV / JSON / SQLite 表格，按 **输入快照 → 自动发现输入 → 数据剖析 → 规则清洗 → 统计检验 → 图表 → 证据化报告 → 质量 Rail → 独立复算 → 结果封装** 做成可复核、可重跑的分析。
 
-**当前状态：v0.9.0（2026-12-29），本地验证版；公开仓库：<https://github.com/qidiai/qidiwork-research-skill>。** 官方 12 月赛 attempt 185858（v0.2.0）总得分 **73/100**；逐项扣分明细未公开。v0.3.0 的后续提交与 v0.8.0 的 attempt 198029 均因平台评测异常（evaluation_error，未出分）未取得分数；官方已说明此前同类失败为模型网关 HTTP 400、非提交格式问题，后续处理中。v0.9.0 新增输入参考材料清点，尚未提交。当前有效最高分仍为 73。已完成本地四任务两轮对照试点（基线 vs Skill v0.8，见 [docs/BENCHMARK-2026-12-29.md](docs/BENCHMARK-2026-12-29.md)），不是官方成绩；三组官方/正式对照仍未跑。详见 [docs/KNOWN-ISSUES.md](docs/KNOWN-ISSUES.md)。
+**当前状态：v0.10.0（2026-12-29），本地验证版；公开仓库：<https://github.com/qidiai/qidiwork-research-skill>。** 官方 12 月赛 attempt 185858（v0.2.0）总得分 **73/100**；逐项扣分明细未公开。v0.3.0 的后续提交与 v0.8.0 的 attempt 198029 均因平台评测异常（evaluation_error，未出分）未取得分数；官方已说明此前同类失败为模型网关 HTTP 400、非提交格式问题，后续处理中。v0.10.0 新增可审计单位换算与 v0.9.0 参考材料清点，尚未提交。当前有效最高分仍为 73。已完成本地四任务两轮对照试点（基线 vs Skill v0.8，见 [docs/BENCHMARK-2026-12-29.md](docs/BENCHMARK-2026-12-29.md)），不是官方成绩；三组官方/正式对照仍未跑。详见 [docs/KNOWN-ISSUES.md](docs/KNOWN-ISSUES.md)。
 
 ## 已验证的事实（2026-12-29，本地 Python 3.12）
 
@@ -10,6 +10,7 @@
 - 5 个本地演示（Concrete、Iris、Wine、合成 messy 清洗、Iris SQLite）由 `examples/run_demos.py` 复现；均为通用 EDA 草稿，`result.json` 默认 `partial`，不能冒充任务特定答案。每次运行都独立重放清洗、复算统计、核对行审计、原始快照与散点图点，7/7 通过；同时生成 `source_snapshot.csv`、`code/`、`reproduce.md`、`audit_trail.md`。
 - 任务闭环：给定 `task.md` 时自动生成 `task_brief.json/md`，把问题/要求与 `output_contract` 必填字段写入 `discover` 摘要和报告草稿；最终回答写入 `report.md` 并回填 `result.json.results.task_answers`。QA 要求任务回答引用具体证据文件、图或表。
 - 参考材料：`discover` 与 `task_brief` 自动清点 `/input` 中除 task/case/data 之外的引用材料（如数据字典、约束、附录），报告方法页列出；SKILL 要求分析前逐个读原文，避免只读 task.md 漏字段语义/单位/纳排规则。
+- 单位换算：清洗配置新增 `convert_units`（`unit_col` 按行换算或 `from`→`to` 固定换算）；缺单位/未知单位直接报错，转换后单位列同步更新，`detail` 记录源单位计数/因子，verify 重放。
 - 本地对照试点（Concrete、Iris、Wine、多表 Wine JOIN 各两轮）：baseline 两轮合计 62.00 分钟、189 次模型请求、227 次工具调用、124 文件；Skill v0.8 为 42.81 分钟、204 次请求、248 次工具调用、412 文件。所有任务数值全部正确，Skill 每次均为 `status=success`、QA 9/9、verify 7/7。Skill 模型请求/工具调用略多，但观测墙钟更短；单轮波动很大（如 Concrete baseline 2.95→7.91 分钟），且是并发运行，不是官方成绩；方法与限制见 [docs/BENCHMARK-2026-12-29.md](docs/BENCHMARK-2026-12-29.md)。
 - 公开 UCI 数据与 SQLite 端到端运行通过：Concrete 1030×9、Iris 150×5、Wine 178×14；合成 messy 清洗 26→24 行、缺失 2→0、去重 2 行、异常 1 个标记并缩尾。
 - 本地验证包含输入自动发现、任务回答门槛、严格最终 QA、raw/analyzed 样本量区分、分组 Shapiro-Wilk 与 95% CI、SQLite 只读 SQL 防护、多表 JOIN 血缘、原始快照、代码快照、独立复算与篡改检测。

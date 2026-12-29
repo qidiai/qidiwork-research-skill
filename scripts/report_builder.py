@@ -649,6 +649,8 @@ def _step_effect(step: dict[str, Any]) -> str:
         return ", ".join(str(v) for v in step.get("columns_affected", []))[:120]
     if op == "coerce_numeric":
         return "numeric coercion (see detail)"
+    if op == "convert_units":
+        return f"{detail.get('column')}: {detail.get('rows_converted', 0)} value(s) converted to {detail.get('to')}"[:120]
     if op in {"strip_whitespace", "missing_tokens"}:
         return f"{step.get('cells_changed', 0)} cells changed"
     return ""

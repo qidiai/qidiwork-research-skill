@@ -71,6 +71,7 @@
 ```
 
 - `cells_changed` 表示该步直接改动的单元格数（去重/删行另由 `rows_changed`/`detail.removed` 描述；`coerce_numeric` 对非数值 dtype 统计所有被转换的非空单元格，包含无法解析而变缺失的个例）。
+- `convert_units`：`{"op":"convert_units","column":"density","unit_col":"unit","to":"g/mL","factors":{"g/mL":1,"mg/mL":0.001}}` 按 `factors[源单位]/factors[目标单位]` 换算；`unit_col` 中非空测量缺单位或未知单位直接抛 `CleaningError`，成功后 `unit_col` 改为目标单位；无 `unit_col` 时用 `from`+`to` 固定换算。`detail` 记录 `rows_converted`、`factor` 或 `unit_counts_source`；不改变行数，verify 重放时一并执行。
 - 默认零步骤也写 log，`cleaned.csv` 是输入副本（BOM 可能不同，内容等价；哈希以 `cleaning_log.output_sha256` 为准）。
 - `row_audit.csv`：每个输入数据行一行，列为 `source_row`（原始读入表的数据行号，1 起，不等于物理文件行号）、`outcome`（kept/removed）、`analysis_row`（保留行在 cleaned.csv 的 1 起行号；移除为空）、`reason`（`kept after cleaning` 或 `step N: op`）。`cleaning_log.steps[].removed_source_rows` 给出每步移除的原始行号；各清洗 op 保留原始索引，不再 reset index。
 - 使用 SQLite `--sql` 时，`cleaning_log.sql` 记录实际查询文本；`clean` 清洗查询结果而非原始表；`table` 为空。`verify` 会重放该 SQL 与清洗配置并比对 cleaned.csv。

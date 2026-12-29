@@ -23,7 +23,7 @@ LOG = get_logger("qidi.clean")
 DEFAULT_MISSING_TOKENS = ["", "NA", "N/A", "NaN", "nan", "null", "None", "?"]
 VALID_OPS = {
     "rename", "drop_columns", "strip_whitespace", "missing_tokens", "coerce_numeric",
-    "drop_duplicates", "impute", "flag_outliers", "cap_outliers", "drop_outliers", "drop_missing",
+    "convert_units", "drop_duplicates", "impute", "flag_outliers", "cap_outliers", "drop_outliers", "drop_missing",
 }
 
 
@@ -189,6 +189,83 @@ def clean_dataframe(frame: pd.DataFrame, config: dict[str, Any] | None) -> tuple
                         changed_columns.append(str(name))
                         warnings.append(f"coerce_numeric column {name!r}: {failed} non-empty values could not be parsed and became NaN")
                 detail = {"columns": [str(n) for n in target]}
+            elif op == "convert_units":
+                column = step.get("column")
+                if not isinstance(column, str) or not column:
+                    raise CleaningError("convert_units requires 'column'")
+                _restore_name(list(data.columns), column)
+                factors = step.get("factors")
+                to_unit = step.get("to")
+                if not isinstance(factors, dict) or not factors:
+                    raise CleaningError("convert_units requires a non-empty 'factors' mapping")
+                numeric_factors: dict[str, float] = {}
+                for unit, factor in factors.items():
+                    value = _num(factor)
+                    if value is None or value <= 0:
+                        raise CleaningError(f"convert_units factors must be positive finite numbers; got {unit!r}: {factor!r}")
+                    numeric_factors[str(unit)] = value
+                if to_unit is None or str(to_unit) not in numeric_factors:
+                    raise CleaningError(f"convert_units target unit {to_unit!r} not found in factors {sorted(numeric_factors)}")
+                target_unit = str(to_unit)
+                target_scale = numeric_factors[target_unit]
+                original = data[column]
+                numeric = pd.to_numeric(original, errors="coerce")
+                invalid = original.notna() & numeric.isna()
+                if int(invalid.sum()):
+                    raise CleaningError(f"convert_units column {column!r}: {int(invalid.sum())} non-numeric non-empty value(s) cannot be converted")
+                if step.get("unit_col"):
+                    unit_col = str(step["unit_col"])
+                    _restore_name(list(data.columns), unit_col)
+                    if unit_col == column:
+                        raise CleaningError("convert_units 'unit_col' must differ from 'column'")
+                    present = numeric.notna()
+                    unit_values = data.loc[present, unit_col]
+                    missing_units = unit_values.isna() | unit_values.astype(str).str.strip().eq("")
+                    if int(missing_units.sum()):
+                        raise CleaningError(f"convert_units column {column!r}: {int(missing_units.sum())} non-missing value(s) have missing units")
+                    unit_strings = unit_values.astype(str).str.strip()
+                    unknown_units = sorted(set(unit_strings) - set(numeric_factors))
+                    if unknown_units:
+                        raise CleaningError(f"convert_units column {column!r}: unknown unit(s) {unknown_units}; allowed: {sorted(numeric_factors)}")
+                    converted_values = numeric.copy()
+                    converted_values.loc[present] = numeric.loc[present] * unit_strings.map(lambda unit: numeric_factors[unit] / target_scale).astype(float)
+                    data[column] = pd.to_numeric(converted_values, errors="coerce")
+                    data.loc[present, unit_col] = target_unit
+                    unit_counts = {str(unit): int(count) for unit, count in unit_strings.value_counts().sort_index().items()}
+                    rows_converted = int(present.sum())
+                    cells_changed += rows_converted
+                    changed_columns.append(str(column))
+                    if rows_converted:
+                        changed_columns.append(unit_col)
+                    detail = {
+                        "column": str(column),
+                        "unit_column": unit_col,
+                        "to": target_unit,
+                        "factors": numeric_factors,
+                        "unit_counts_source": unit_counts,
+                        "rows_converted": rows_converted,
+                        "unit_column_updated": True,
+                        "note": "values converted to target unit; source unit counts recorded",
+                    }
+                else:
+                    from_unit = step.get("from")
+                    if from_unit is None or str(from_unit) not in numeric_factors:
+                        raise CleaningError(f"convert_units requires 'unit_col' or a 'from' unit in factors; got {from_unit!r}")
+                    factor = numeric_factors[str(from_unit)] / target_scale
+                    converted_values = numeric * factor
+                    data[column] = pd.to_numeric(converted_values, errors="coerce")
+                    rows_converted = int(numeric.notna().sum())
+                    cells_changed += rows_converted
+                    if rows_converted:
+                        changed_columns.append(str(column))
+                    detail = {
+                        "column": str(column),
+                        "from": str(from_unit),
+                        "to": target_unit,
+                        "factor": factor,
+                        "rows_converted": rows_converted,
+                        "note": "constant unit conversion; original unit not tracked in a column",
+                    }
             elif op == "drop_duplicates":
                 subset = step.get("subset")
                 keep = step.get("keep", "first")

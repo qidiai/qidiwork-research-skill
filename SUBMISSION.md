@@ -1,7 +1,7 @@
 # SUBMISSION — QidiWork Research Analysis Skill
 
 > 玻尔 AI 产品挑战赛 Skill 共创（共创三群）/ 科研多步骤数据分析方向。
-> **当前状态：v0.9.0 本地验证版；公开 GitHub：<https://github.com/qidiai/qidiwork-research-skill>；三组正式对照尚未实测。** 官方 12 月赛 attempt 185858 总得分 **73/100**（逐项明细未公开）；v0.3.0 后续提交及 v0.8.0 attempt 198029 均因平台评测异常（evaluation_error，未出分）未取得分数；官方已说明此前同类失败为模型网关 HTTP 400、非提交格式问题，处理中。v0.9.0 新增参考材料清点，尚未提交。当前有效最高分仍为 73。已完成本地四任务两轮对照试点（不是官方分数，见第三节）。
+> **当前状态：v0.10.0 本地验证版；公开 GitHub：<https://github.com/qidiai/qidiwork-research-skill>；三组正式对照尚未实测。** 官方 12 月赛 attempt 185858 总得分 **73/100**（逐项明细未公开）；v0.3.0 后续提交及 v0.8.0 attempt 198029 均因平台评测异常（evaluation_error，未出分）未取得分数；官方已说明此前同类失败为模型网关 HTTP 400、非提交格式问题，处理中。v0.10.0 新增可审计单位换算与 v0.9.0 参考材料清点，尚未提交。当前有效最高分仍为 73。已完成本地四任务两轮对照试点（不是官方分数，见第三节）。
 
 ## 一、好任务：真实问题是什么
 
@@ -33,6 +33,7 @@
 | 原始快照与代码证据 | 输出保留 `source_snapshot.csv`、`code/`（脚本+配置+manifest）、`reproduce.md`、`audit_trail.md`；对应官方任务书的“原始快照、规则表、日志、代码和版本”要求 |
 | 任务答案闭环 | `task_brief.json/md` 自动摘录 `task.md` 问题与 `output_contract` 字段并带入报告草稿；QA 要求答案引用具体证据文件/图/表；最终答案回填 `result.json.results.task_answers` |
 | 定向对比与效率 | `--contrast LEFT:RIGHT` 直接产出任务方向的 difference/CI/效果量，避免 Agent 手写翻符号；本地 Concrete 试点把 Skill 模型请求从 59 降到 23（与基线持平），同时保留 QA 与 verify |
+| 单位换算 | 清洗配置 `convert_units` 支持按单位列或固定 `from`→`to` 换算，缺/未知单位直接报错；单位列同步改写，源单位计数/因子/行数写入清洗日志，verify 重放 |
 | 不静默处理 | 默认不清洗；每步清洗显式配置；缺失/异常/零方差/小样本都进入 warnings/exceptions/uncertainty |
 | 报告质量 Rail | 检查必需章节、占位符、图引用存在性、证据文件、数字可追溯性；fail 会阻断 `success` |
 | 复用四项科研扩展 | 分层经验银行（提示）、多维假设评估（辅助排序）、轨迹压缩（多轮分析轨迹）、报告质量检查（已泛化）；修复了审计发现的范围/排序/TTL 问题 |
