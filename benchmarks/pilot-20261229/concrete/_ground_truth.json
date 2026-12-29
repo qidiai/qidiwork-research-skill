@@ -1,0 +1,20 @@
+{
+  "case_id": "concrete-pilot-01",
+  "dataset_file": "concrete.sqlite",
+  "ground_truth": {
+    "n_rows": 1030,
+    "n_duplicate_rows": 25,
+    "top_features": [
+      {"feature": "cement", "pearson_r": 0.49783272227484393, "n": 1030},
+      {"feature": "superplasticizer", "pearson_r": 0.3661022976832246, "n": 1030},
+      {"feature": "age_days", "pearson_r": 0.32887697551028505, "n": 1030}
+    ],
+    "group_summary": {
+      "low": {"n": 651, "mean": 25.554698218099684, "std": 9.478275439614702},
+      "high": {"n": 379, "mean": 53.44660253539345, "std": 10.594031921775487}
+    },
+    "p_value": 1.0664253166322393e-197,
+    "ci95_high_minus_low": [26.59834176063269, 29.185466873954848]
+  },
+  "notes": "Local UCI Concrete copy; not an official case or official score. Ground truth computed with pandas/scipy, all rows retained, Pearson pairwise complete, Welch two-sided high vs low. CI from Welch df t critical value."
+}

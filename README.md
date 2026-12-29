@@ -9,7 +9,7 @@
 - **56 项测试全部通过**：`python -m pytest tests -q`。
 - 5 个本地演示（Concrete、Iris、Wine、合成 messy 清洗、Iris SQLite）由 `examples/run_demos.py` 复现；均为通用 EDA 草稿，`result.json` 默认 `partial`，不能冒充任务特定答案。每次运行都独立重放清洗、复算统计、核对行审计、原始快照与散点图点，7/7 通过；同时生成 `source_snapshot.csv`、`code/`、`reproduce.md`、`audit_trail.md`。
 - 任务闭环：给定 `task.md` 时自动生成 `task_brief.json/md`，把问题/要求与 `output_contract` 必填字段写入 `discover` 摘要和报告草稿；最终回答写入 `report.md` 并回填 `result.json.results.task_answers`。QA 要求任务回答引用具体证据文件、图或表。
-- 本地对照试点（Concrete，单次）：baseline 2.95 分钟/23 次模型请求/13 文件；Skill v0.6 11.65 分钟/59 次请求 → v0.7 6.33 分钟/37 次 → v0.8 4.57 分钟/23 次（QA 9/9、verify 7/7、数值全对）。v0.8 的模型请求已与基线持平，但墙钟仍是基线约 1.5 倍，换取更完整的可核验证据；结论与限制见 [docs/BENCHMARK-2026-12-29.md](docs/BENCHMARK-2026-12-29.md)。
+- 本地对照试点（Concrete/Iris/Wine 各一次）：baseline 合计 15.22 分钟、73 次模型请求、83 次工具调用；Skill v0.8 为 12.18 分钟、63 次请求、78 次工具调用，三个案例数值全部正确且均为 `status=success`、QA 9/9、verify 7/7。Concrete 单案例上 v0.6→v0.8 的模型请求从 59 降到 23；v0.8 输出证据更完整但也更大（154 vs 43 文件）。这是单次本地试点，并发会噪声化墙钟，不是官方成绩；方法与限制见 [docs/BENCHMARK-2026-12-29.md](docs/BENCHMARK-2026-12-29.md)。
 - 公开 UCI 数据与 SQLite 端到端运行通过：Concrete 1030×9、Iris 150×5、Wine 178×14；合成 messy 清洗 26→24 行、缺失 2→0、去重 2 行、异常 1 个标记并缩尾。
 - 本地验证包含输入自动发现、任务回答门槛、严格最终 QA、raw/analyzed 样本量区分、分组 Shapiro-Wilk 与 95% CI、SQLite 只读 SQL 防护、多表 JOIN 血缘、原始快照、代码快照、独立复算与篡改检测。
 - 线上匿名 GitHub API 已确认仓库 `private=false`，根目录含 `SKILL.md`、`LICENSE`（Apache-2.0）。

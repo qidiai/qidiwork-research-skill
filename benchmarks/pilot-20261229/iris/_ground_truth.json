@@ -1,0 +1,35 @@
+{
+  "case_id": "iris-pilot-01",
+  "dataset_file": "iris.sqlite",
+  "ground_truth": {
+    "n_rows": 150,
+    "n_duplicate_rows": 1,
+    "species_summary": {
+      "Iris-setosa": {
+        "n": 50,
+        "mean": 1.4620000000000002,
+        "std": 0.17366399648018407
+      },
+      "Iris-versicolor": {
+        "n": 50,
+        "mean": 4.26,
+        "std": 0.46991097723995795
+      },
+      "Iris-virginica": {
+        "n": 50,
+        "mean": 5.5520000000000005,
+        "std": 0.5518946956639834
+      }
+    },
+    "anova_statistic": 1180.1611822529785,
+    "anova_p": 2.8567766109619814e-91,
+    "eta_squared": 0.941371719057368,
+    "contrast_difference": 4.09,
+    "contrast_ci95": [
+      3.926250510607537,
+      4.253749489392463
+    ],
+    "contrast_p": 9.269627585345647e-50
+  },
+  "notes": "Local UCI Iris (Bezdek variant) copy; not an official case or score. All rows retained; pairwise complete; ANOVA petal_length_cm across species; Welch contrast Iris-virginica minus Iris-setosa; CI via Welch df t critical."
+}
