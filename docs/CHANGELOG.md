@@ -8,6 +8,7 @@
 - **实现**：`clean_data.py` 新增 `convert_units`：`column`、`to`、`factors`（源单位→目标单位因子）必填；`unit_col` 模式按行换算并校验非空测量的单位（缺失/未知单位直接抛 `CleaningError`），转换后把 `unit_col` 更新为目标单位；无 `unit_col` 时用 `from`+`to` 固定换算。`detail` 记录 `rows_converted`、`factor` 或 `unit_counts_source`、`unit_column_updated`。`_step_effect` 在报告中显示换算影响；`verify` 在 clean_replay 中重放同一配置。
 - **验证**：`tests/test_profile_and_cleaning.py` 扩展既有测试（不改测试数）：`[1000,2.5,500]`（mg/mL,g/mL,mg/mL）→ `[1.0,2.5,0.5]` g/mL 且单位列更新；固定 from→to 换算；未知单位抛错。`python -m pytest tests -q` → **56 passed**。
 - **文档/状态**：SKILL、README、SUBMISSION、DESIGN、REQUIREMENTS、references/contracts、KNOWN-ISSUES 与 CHANGELOG 同步；`VERSION = 0.10.0`。attempt 198029（v0.8.0）仍 evaluation_error，v0.10.0 尚未提交；当前有效最高分仍为 73。
+- **晚间复查（20:05 北京时间）**：attempt 198029（v0.8.0）已由平台重评并 `scored`：`outcome=partial`、`score=64.3333`、`scoringState=final`、`execStatus=completed`、`harbor_errors=0`，`scoringDetails.summary="Received and graded in full. Solid — refine for a more complete and rigorous solution."`，比 185858 的 73 低 8.67 分。`viewer_url` 仍 401，官方未回复 198029，也无逐项扣分。**不能确定下降来自 v0.8 复杂度、评测波动还是重评条件变化**；当前有效最高分仍为 73，197856/197906/197804 仍 failed。策略改为：不继续堆功能，先确认 197856/197906 是否重评与额度，再考虑用轻量候选版争取超过 73。
 
 ## 2026-12-29 — v0.9.0：reference_materials 清点，避免漏读数据字典与约束
 

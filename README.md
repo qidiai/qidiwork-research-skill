@@ -2,7 +2,7 @@
 
 面向科研数据工作的 Agent Skill：把 CSV / TSV / JSON / SQLite 表格，按 **输入快照 → 自动发现输入 → 数据剖析 → 规则清洗 → 统计检验 → 图表 → 证据化报告 → 质量 Rail → 独立复算 → 结果封装** 做成可复核、可重跑的分析。
 
-**当前状态：v0.10.0（2026-12-29），本地验证版；公开仓库：<https://github.com/qidiai/qidiwork-research-skill>。** 官方 12 月赛 attempt 185858（v0.2.0）总得分 **73/100**；逐项扣分明细未公开。v0.3.0 的后续提交与 v0.8.0 的 attempt 198029 均因平台评测异常（evaluation_error，未出分）未取得分数；官方已说明此前同类失败为模型网关 HTTP 400、非提交格式问题，后续处理中。v0.10.0 新增可审计单位换算与 v0.9.0 参考材料清点，尚未提交。当前有效最高分仍为 73。已完成本地四任务两轮对照试点（基线 vs Skill v0.8，见 [docs/BENCHMARK-2026-12-29.md](docs/BENCHMARK-2026-12-29.md)），不是官方成绩；三组官方/正式对照仍未跑。详见 [docs/KNOWN-ISSUES.md](docs/KNOWN-ISSUES.md)。
+**当前状态：v0.10.0（2026-12-29），本地验证版；公开仓库：<https://github.com/qidiai/qidiwork-research-skill>。** 官方 12 月赛 attempt 185858（v0.2.0）总得分 **73/100**；逐项扣分明细未公开。v0.8.0 的 attempt 198029 经平台重评后得分 **64.3333/100**（outcome=partial，final），低于首轮 73；当前有效最高分仍为 73。v0.3.0 的 197856/197906/197804 仍 pending_review/failed。v0.10.0 新增可审计单位换算与 v0.9.0 参考材料清点，尚未提交。已完成本地四任务两轮对照试点（基线 vs Skill v0.8，见 [docs/BENCHMARK-2026-12-29.md](docs/BENCHMARK-2026-12-29.md)），不是官方成绩，且未能预测官方分数；三组官方/正式对照仍未跑。详见 [docs/KNOWN-ISSUES.md](docs/KNOWN-ISSUES.md)。
 
 ## 已验证的事实（2026-12-29，本地 Python 3.12）
 

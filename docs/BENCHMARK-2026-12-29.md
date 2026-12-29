@@ -8,6 +8,14 @@ the same tasks, then remove the friction we found. It is also a cautionary
 example: one run per condition was misleading, so a second repetition was added
 for every case.
 
+**Official follow-up (2026-12-29 evening):** attempt 198029 using v0.8.0 was
+later re-evaluated by the platform and scored **64.3333/100** (partial, final),
+which is **below** 185858's 73/100 (v0.2.0). The official viewer remains 401 and
+no per-dimension breakdown was disclosed. This local pilot therefore did **not**
+predict official scoring: all local runs being successful with QA/verify does
+not imply a higher official score. Treat the pilot only as workflow/efficiency
+evidence, not as a predictor of the official rubric.
+
 ## Scope and controls
 
 - **Cases:** four local cases with pre-fixed numeric answers:
