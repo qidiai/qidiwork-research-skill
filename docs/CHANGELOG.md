@@ -2,6 +2,12 @@
 
 按时间倒序记录。格式：日期 / 变更 / 原因 / 验证。
 
+## 2026-12-30 — 官方 07:31 核查回复；平台异常线索（待确认）
+
+- **官方核查**：官方确认本账号在 agent-6aefb2fd 12 月赛内共 5 次已出分记录（185858=73、198029=64.3333、198478=32.3333、198501=39、198511=53），5/5 额度由这 5 次占用；197804（evaluation_error）与 198524（quota_exceeded）均为 `quota_charged=0`。GitHub 加分：198029 当前 `github_points=0`（`work_match_needs_review`，`verification_pending=true`）；198501/198511 为 `github_unavailable`（`verification_pending=true`）；185858 库内 `github_bonus` 字段为空，需复核原始归档后确认是否已含在 73 分内。185858/198501/198511 分差原因及 197804 异常原因已登记内部复核，有结论后同步。
+- **平台异常线索（未经官方确认）**：2026-12-30 09:58 群内用户106035 反馈，12-29 21:15–23:36 平台重跑历史 pending_review 队列后，全站出现“多用例残缺 0 分拉均但实扣 5/5 正式配额”的情况，列举 12 笔历史重跑均呈 /3 低分并扣额；该说法尚未见官方确认。我们的 198478（21:46，32.3333）、198501（22:50，39.0）、198511（23:47，53.0）出分时间接近，可作为要求将三单纳入复核的线索，不能作为已证实原因。
+- **状态**：额度 5/5 用尽，无法继续提交；官方已登记 185858/198501/198511 分差及 197804 异常的内部复核，等待结论。README、SUBMISSION、KNOWN-ISSUES、REQUIREMENTS、CHANGELOG 同步。
+
 ## 2026-12-29 — 官方 198478 得 32.3333；回滚 v0.2.0 的 attempt 198501 得 39.0
 
 - **官方结果**：attempt 198478（v0.10.0）于 21:46（北京时间）出分 **32.3333/100**，`outcome=partial`、`scoringState=final`、`execStatus=completed`、`harbor_errors=0`；summary 为 “Partial credit — push your agent for a more complete, genuinely-derived solution.”。这比 185858（v0.2.0，73）低 40.67 分，比 198029（v0.8.0，64.3333）低 32 分；无逐项明细，官方尚未回复 198478；平台记录 `countsTowardQuota=false`，是否扣额度未获官方确认。
